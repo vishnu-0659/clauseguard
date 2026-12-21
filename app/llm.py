@@ -52,13 +52,27 @@ def _extract_json(text: str) -> dict[str, Any]:
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
         cleaned = re.sub(r"\s*```$", "", cleaned)
-    try:
-        return json.loads(cleaned)
-    except json.JSONDecodeError:
-        match = re.search(r"\{[\s\S]*\}", cleaned)
-        if match:
-            return json.loads(match.group(0))
-        raise ValueError(f"Model did not return valid JSON: {cleaned[:240]}")
+
+    candidates = [cleaned]
+    match = re.search(r"\{[\s\S]*\}", cleaned)
+    if match:
+        candidates.append(match.group(0))
+
+    last_err: Exception | None = None
+    for cand in candidates:
+        # Attempt 1: strict parse
+        try:
+            return json.loads(cand)
+        except json.JSONDecodeError as exc:
+            last_err = exc
+        # Attempt 2: tolerate literal newlines/control chars inside strings + trailing commas
+        repaired = re.sub(r",\s*([}\]])", r"\1", cand)
+        try:
+            return json.loads(repaired, strict=False)
+        except json.JSONDecodeError as exc:
+            last_err = exc
+
+    raise ValueError(f"Model did not return valid JSON ({last_err}): {cleaned[:240]}")
 
 
 async def _call_gemini(
@@ -72,7 +86,7 @@ async def _call_gemini(
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
-    gen_config: dict[str, Any] = {"temperature": temperature, "maxOutputTokens": 4096}
+    gen_config: dict[str, Any] = {"temperature": temperature, "maxOutputTokens": 8192}
     if json_mode:
         gen_config["responseMimeType"] = "application/json"
 
@@ -130,7 +144,7 @@ async def _call_groq(
     payload: dict[str, Any] = {
         "model": model,
         "temperature": temperature,
-        "max_tokens": 3072,
+        "max_tokens": 4096,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
@@ -211,11 +225,32 @@ async def generate_json(
     stage: str,
     temperature: float = 0.1,
 ) -> tuple[dict[str, Any], CallMetric]:
-    raw, metric = await generate_text(
-        system_prompt=system_prompt,
-        user_prompt=user_prompt,
-        stage=stage,
-        json_mode=True,
-        temperature=temperature,
+    """Generate and parse strict JSON, automatically retrying with JSON-repair guidance & Groq fallback."""
+    safe_sys = (
+        system_prompt
+        + " CRITICAL: Output valid RFC-8259 JSON only. Escape any double quotes inside string values "
+        "(or use single quotes inside quoted contract excerpts). Do not emit trailing commas."
     )
-    return _extract_json(raw), metric
+    last_err: Exception | None = None
+    for attempt in range(3):
+        try:
+            raw, metric = await generate_text(
+                system_prompt=safe_sys,
+                user_prompt=user_prompt,
+                stage=stage,
+                json_mode=True,
+                temperature=temperature if attempt == 0 else 0.0,
+            )
+            return _extract_json(raw), metric
+        except (ValueError, json.JSONDecodeError) as exc:
+            last_err = exc
+            # On final retry, force Groq's strict JSON mode directly if available
+            if attempt == 1 and os.getenv("GROQ_API_KEY"):
+                try:
+                    raw, metric = await _call_groq(
+                        safe_sys, user_prompt, True, 0.0, stage, model_override="openai/gpt-oss-120b"
+                    )
+                    return _extract_json(raw), metric
+                except Exception as g_exc:
+                    last_err = g_exc
+    raise ValueError(f"Could not obtain valid JSON for '{stage}' after retries: {last_err}")
