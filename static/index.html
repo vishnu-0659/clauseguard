@@ -280,7 +280,7 @@
               <div class="text-[11px] uppercase tracking-widest text-slate-400">Subject</div>
               <div id="emailSubject" class="text-base font-bold text-white mt-0.5"></div>
             </div>
-            <button onclick="copyEmail()" id="copyEmailBtn" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/10 hover:bg-white/20 transition">Copy Email</button>
+            <button onclick="copyEmail()" id="copyEmailBtn" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/10 hover:bg-white/20 transition whitespace-nowrap shrink-0">Copy Email</button>
           </div>
           <pre id="emailBody" class="whitespace-pre-wrap font-sans text-sm text-slate-200 leading-relaxed bg-black/30 rounded-xl p-4 border border-white/10"></pre>
           <div id="emailMeta" class="text-xs text-slate-400"></div>
@@ -316,6 +316,11 @@
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const fmt = (n) => Number(n || 0).toLocaleString();
+    const renderRich = (s) => esc(s)
+      .replace(/`([^`]+)`/g, '<code class="font-mono text-[11px] px-1 py-0.5 rounded bg-white/10 text-indigo-200">$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong class="text-white font-semibold">$1</strong>')
+      .replace(/\*([^*]+)\*/g, '<em class="text-slate-300 italic">$1</em>')
+      .replace(/\[(e\d+)\]/g, '<button type="button" onclick="switchTab(\'blackboard\');inspectEntry(\'$1\')" class="font-mono text-[11px] px-1 py-0.5 rounded bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/35">[$1]</button>');
 
     function showError(msg) {
       document.getElementById('errorText').textContent = msg;
@@ -666,7 +671,7 @@
               <div class="text-sm font-bold text-white">Q: ${esc(f.question)}</div>
               <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">${pct > 0 ? `-${pct}% tok` : `${fmt(f.stateful_tokens)} tok`}</span>
             </div>
-            <div class="text-xs text-slate-200 whitespace-pre-wrap leading-relaxed">${esc(f.answer)}</div>
+            <div class="text-xs text-slate-200 whitespace-pre-wrap leading-relaxed">${renderRich(f.answer)}</div>
             <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10 text-[11px] font-mono text-slate-400">
               <span>Stateful: <strong class="text-emerald-300">${fmt(f.stateful_tokens)} tok</strong> (${f.stateful_latency_ms}ms)</span>
               <span>vs Stateless: <strong class="text-rose-300">~${fmt(f.stateless_est_tokens)} tok</strong>${f.stateless_actual_tokens ? ` (measured live!)` : ' (raw corpus est.)'}</span>
@@ -786,9 +791,12 @@
       document.getElementById(`tab-${name}`).classList.remove('hidden');
       document.querySelectorAll('.tab-btn').forEach(b => {
         b.className = b.dataset.tab === name
-          ? 'tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white/10 text-white'
-          : 'tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white';
+          ? 'tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white/10 text-white whitespace-nowrap'
+          : 'tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white whitespace-nowrap';
       });
+      if (name === 'negotiate' && currentState && !currentState.negotiation_email) {
+        generateEmail();
+      }
     }
 
     init();

@@ -169,7 +169,7 @@ class BlackboardState(BaseModel):
         return snap
 
     def compact_context(self, max_chars: int = 18000) -> str:
-        """Serialize structured blackboard state for cheap downstream reasoning."""
+        """Serialize structured blackboard state for cross-document verification."""
         lines: list[str] = [f"# BLACKBOARD STATE: {self.title}"]
         lines.append(f"Documents: {', '.join(d['name'] for d in self.documents)}")
         lines.append("\n## Signals")
@@ -193,6 +193,56 @@ class BlackboardState(BaseModel):
             )
         text = "\n".join(lines)
         return text[:max_chars]
+
+    def relevant_context(self, question: str, top_k: int = 7) -> str:
+        """Retrieve a compact, targeted subgraph + 1-hop causal neighbors for cheap Q&A.
+
+        Mirrors stateful-swarm subgraph targeting: instead of dumping the whole blackboard
+        or re-reading raw documents, select the highest-scoring entries and pull in their
+        linked supports/contradicts entries.
+        """
+        stop = {"what", "when", "where", "which", "that", "this", "with", "from", "have", "does", "will", "could", "would", "should", "about", "there", "their", "into", "more", "after", "before", "much", "many", "they", "them", "your"}
+        q_tokens = [
+            w for w in "".join(ch if ch.isalnum() else " " for ch in question.lower()).split()
+            if len(w) > 2 and w not in stop
+        ]
+        by_id = {e.id: e for e in self.entries}
+        scored: list[tuple[int, BlackboardEntry]] = []
+        for e in self.entries:
+            if e.type == "strategy":
+                continue
+            hay = f"{e.title} {e.content} {e.category} {e.source.document if e.source else ''}".lower()
+            score = sum(3 if tok in hay else 0 for tok in q_tokens)
+            if e.category in ("contradiction", "entity_mismatch"):
+                score += 2
+            if e.created_by.iteration == 2:
+                score += 1
+            if e.severity == "critical":
+                score += 1
+            scored.append((score, e))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+
+        chosen_ids: list[str] = []
+        for _, e in scored[:top_k]:
+            if e.id not in chosen_ids:
+                chosen_ids.append(e.id)
+        # 1-hop causal expansion (supports/contradicts) capped at 10 total entries
+        for eid in list(chosen_ids):
+            entry = by_id.get(eid)
+            if not entry:
+                continue
+            for linked in (entry.supports + entry.contradicts):
+                if linked in by_id and linked not in chosen_ids and len(chosen_ids) < 10:
+                    chosen_ids.append(linked)
+
+        lines = [f"# BLACKBOARD SUBGRAPH ({len(chosen_ids)}/{len(self.entries)} entries) — {self.title}"]
+        for eid in chosen_ids:
+            e = by_id[eid]
+            src = f"{e.source.document} §{e.source.section}" if e.source else ""
+            lines.append(
+                f"- [{e.id}] ({e.category}/{e.severity}, conf={e.confidence:.2f}, {src}): {e.title} — {e.content}"
+            )
+        return "\n".join(lines)
 
     def compute_totals(self) -> dict:
         ingest_prompt = sum(m.prompt_tokens for m in self.metrics)

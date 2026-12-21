@@ -87,9 +87,9 @@ This repo ships with `api/index.py` and `vercel.json` pre-configured for Vercel 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `GEMINI_API_KEY` | For live mode | — | Free key from [Google AI Studio](https://aistudio.google.com/apikey) |
-| `GEMINI_MODEL` | No | `gemini-2.5-flash` | Gemini model ID |
+| `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Gemini model ID |
 | `GROQ_API_KEY` | Fallback | — | Free key from [Groq Console](https://console.groq.com/keys) |
-| `GROQ_MODEL` | No | `llama-3.3-70b-versatile` | Groq fallback model ID |
+| `GROQ_MODEL` | No | `openai/gpt-oss-120b` | Groq fallback model ID |
 | `IRYS_API_KEY` | Optional | — | Optional Irys Long-Context API hook for benchmarking |
 
 ---

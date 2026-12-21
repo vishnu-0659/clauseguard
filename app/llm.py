@@ -17,12 +17,13 @@ from app.models import CallMetric
 
 # Published indicative per-1M-token USD pricing for transparent cost comparisons
 MODEL_PRICING_PER_M: dict[str, tuple[float, float]] = {
-    "gemini-2.5-flash": (0.30, 2.50),
-    "gemini-2.0-flash": (0.10, 0.40),
-    "gemini-2.5-flash-lite": (0.10, 0.40),
-    "llama-3.3-70b-versatile": (0.59, 0.79),
-    "llama-3.1-8b-instant": (0.05, 0.08),
-    "qwen/qwen3-32b": (0.29, 0.59),
+    "gemini-3.5-flash-lite": (0.10, 0.40),
+    "gemini-3.5-flash": (0.30, 2.50),
+    "gemini-3.1-flash-lite": (0.10, 0.40),
+    "gemini-flash-lite-latest": (0.10, 0.40),
+    "openai/gpt-oss-120b": (0.15, 0.60),
+    "openai/gpt-oss-20b": (0.075, 0.30),
+    "qwen/qwen3.8-27b": (0.20, 0.40),
 }
 
 
@@ -38,9 +39,9 @@ def has_live_provider() -> bool:
 def configured_providers() -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
     if os.getenv("GEMINI_API_KEY"):
-        out.append({"provider": "gemini", "model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash")})
+        out.append({"provider": "gemini", "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")})
     if os.getenv("GROQ_API_KEY"):
-        out.append({"provider": "groq", "model": os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")})
+        out.append({"provider": "groq", "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")})
     if os.getenv("IRYS_API_KEY"):
         out.append({"provider": "irys", "model": "irys-long-context"})
     return out
@@ -68,8 +69,8 @@ async def _call_gemini(
     stage: str,
 ) -> tuple[str, CallMetric]:
     api_key = os.environ["GEMINI_API_KEY"]
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
     gen_config: dict[str, Any] = {"temperature": temperature, "maxOutputTokens": 4096}
     if json_mode:
@@ -83,7 +84,11 @@ async def _call_gemini(
 
     t0 = time.perf_counter()
     async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(url, json=payload)
+        resp = await client.post(
+            url,
+            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+            json=payload,
+        )
         resp.raise_for_status()
         data = resp.json()
     latency_ms = int((time.perf_counter() - t0) * 1000)
@@ -116,9 +121,10 @@ async def _call_groq(
     json_mode: bool,
     temperature: float,
     stage: str,
+    model_override: str | None = None,
 ) -> tuple[str, CallMetric]:
     api_key = os.environ["GROQ_API_KEY"]
-    model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    model = model_override or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     url = "https://api.groq.com/openai/v1/chat/completions"
 
     payload: dict[str, Any] = {
@@ -171,18 +177,28 @@ async def generate_text(
     json_mode: bool = False,
     temperature: float = 0.1,
 ) -> tuple[str, CallMetric]:
-    """Call Gemini Flash first, falling back automatically to Groq on error/429."""
+    """Call Gemini Flash first, with brief retry & automatic Groq fallback chain on error/429/5xx."""
+    import asyncio
+
     errors: list[str] = []
     if os.getenv("GEMINI_API_KEY"):
-        try:
-            return await _call_gemini(system_prompt, user_prompt, json_mode, temperature, stage)
-        except Exception as exc:
-            errors.append(f"gemini: {exc}")
+        for attempt in range(2):
+            try:
+                return await _call_gemini(system_prompt, user_prompt, json_mode, temperature, stage)
+            except Exception as exc:
+                errors.append(f"gemini[{attempt+1}]: {str(exc)[:140]}")
+                if attempt == 0:
+                    await asyncio.sleep(0.8)
     if os.getenv("GROQ_API_KEY"):
-        try:
-            return await _call_groq(system_prompt, user_prompt, json_mode, temperature, stage)
-        except Exception as exc:
-            errors.append(f"groq: {exc}")
+        primary_groq = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+        fallback_models = [primary_groq]
+        if primary_groq != "qwen/qwen3.8-27b":
+            fallback_models.append("qwen/qwen3.8-27b")
+        for qm in fallback_models:
+            try:
+                return await _call_groq(system_prompt, user_prompt, json_mode, temperature, stage, model_override=qm)
+            except Exception as exc:
+                errors.append(f"groq[{qm}]: {str(exc)[:140]}")
     raise RuntimeError(
         "No live LLM provider succeeded. Configure GEMINI_API_KEY or GROQ_API_KEY in .env. "
         + (" | ".join(errors) if errors else "")

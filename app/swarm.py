@@ -302,8 +302,8 @@ async def query_blackboard(
     question: str,
     run_stateless_comparison: bool = False,
 ) -> FollowUpRecord:
-    """Iter 3: Answer follow-up question cheaply from persistent blackboard state."""
-    bb_context = state.compact_context(max_chars=14000)
+    """Iter 3: Answer follow-up question cheaply from targeted blackboard subgraph."""
+    bb_context = state.relevant_context(question, top_k=6)
     stateless_est = state.raw_corpus_tokens + 120
 
     if not has_live_provider() or state.mode == "demo_trace":
