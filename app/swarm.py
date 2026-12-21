@@ -126,7 +126,7 @@ Return JSON with this exact shape:
   "entries": [
     {{
       "type": "observation" | "calculation" | "gap",
-      "category": "entity | notice_period | compensation | deposit | ip | non_compete | clawback | liability | ai_training | privacy | jurisdiction | precedent | trap | other",
+      "category": "entity | notice_period | compensation | deposit | ip | non_compete | clawback | liability | ai_training | privacy | jurisdiction | return_destroy | precedent | template_blank | trap | other",
       "title": "short 5-10 word headline",
       "content": "clear factual finding grounded in this document",
       "severity": "critical" | "high" | "medium" | "low" | "info",
@@ -137,7 +137,7 @@ Return JSON with this exact shape:
     }}
   ]
 }}
-Extract 4 to 8 highest-signal entries (prioritize legal entities, money/fees, durations, notice periods, IP/data rights, exit penalties, governing law, precedence clauses, and unusual traps)."""
+Extract 6 to 12 highest-signal entries covering EVERY major clause present: legal entities & relationship type (employee vs vendor vs partner), money/fees/penalties, notice/confidentiality durations, IP/invention assignment, return-or-destroy & retention rules, liability caps & attorney fees, governing law/mediation/arbitration, integration/supersession clauses, unfilled template placeholders, and unusual traps."""
     data, metric = await generate_json(system_prompt, user_prompt, stage=f"iter1_extract_{doc.name}")
     return doc, data, metric
 
@@ -148,9 +148,9 @@ async def _run_cross_doc_verifier(state: BlackboardState, focus: str) -> None:
         "You are cross_doc_verifier in a Stateful Swarm contract auditor. "
         "CRITICAL ROLE: Read ONLY the structured blackboard below (pay-once architecture — do NOT ask for raw docs). "
         "Perform the explicit verification sweep that catches: "
-        "(1) Direct cross-document contradictions (e.g., notice period, deposit, rent hike, data training vs ownership), "
-        "(2) Legal entity / party name mismatches across documents, "
-        "(3) Missing protections / undisclosed traps promised in one doc or missing entirely, "
+        "(1) Direct cross-document contradictions (e.g., notice period, deposit, governing law/dispute forum, confidentiality duration, return-or-destroy vs retention carve-outs, data training vs ownership), "
+        "(2) Legal entity / relationship mismatches (note honestly if documents appear to govern separate transactions — label those as conditional/potential conflicts rather than guaranteed conflicts), "
+        "(3) Missing protections / undisclosed traps (including uncapped damages, one-sided attorney fees, invention assignment, unfilled template blanks, integration/supersession risk), "
         "(4) Stacked financial or legal exposure (calculations). "
         "Cite exact supporting entry IDs in supports[], and list contradicted observation IDs in contradicts[] so we can apply confidence decay. "
         "Return STRICT JSON."
@@ -255,7 +255,7 @@ async def run_stateful_swarm(
     for doc, data, metric in results:
         state.metrics.append(metric)
         worker_id = f"extractor_{doc.name.lower().split('.')[0][:14]}"
-        for raw_e in (data.get("entries") or [])[:8]:
+        for raw_e in (data.get("entries") or [])[:12]:
             content = str(raw_e.get("content") or "").strip()
             if not content:
                 continue
@@ -302,8 +302,36 @@ async def query_blackboard(
     question: str,
     run_stateless_comparison: bool = False,
 ) -> FollowUpRecord:
-    """Iter 3: Answer follow-up question cheaply from targeted blackboard subgraph."""
-    bb_context = state.relevant_context(question, top_k=6)
+    """Iter 3: Answer follow-up question cheaply from targeted blackboard subgraph + gap-triggered snippets.
+
+    If the blackboard lacks clauses matching terms in the user's question (e.g., return-or-destroy),
+    deterministically pull ONLY compact matching clause windows (~100-300 tokens) from raw docs and
+    cache them onto the blackboard so future questions never re-fetch them.
+    """
+    bb_context = state.relevant_context(question, top_k=7)
+    gap_hits = state.gap_snippets(question, raw_documents, max_total_chars=2200)
+    new_gap_ids: list[str] = []
+    if gap_hits and has_live_provider() and state.mode == "live":
+        for hit in gap_hits:
+            e = state.add_entry(
+                BlackboardEntry(
+                    id=state.next_entry_id(),
+                    type="observation",
+                    category="gap_retrieved",
+                    title=f"Retrieved clause ({hit['term']}) from {hit['document']}",
+                    content=hit["excerpt"],
+                    severity="info",
+                    source=SourceRef(document=hit["document"], section="targeted-lookup", evidence=hit["excerpt"][:220]),
+                    confidence=0.92,
+                    created_by=WorkerMeta(worker_id="gap_retriever", role="Targeted Retriever", iteration=3),
+                )
+            )
+            new_gap_ids.append(e.id)
+        bb_context += "\n\n## Gap-Retrieved Targeted Clauses (added to blackboard)\n" + "\n".join(
+            f"- [{eid}] {next(x.source.document for x in state.entries if x.id == eid)}: "
+            f"{next(x.content for x in state.entries if x.id == eid)}"
+            for eid in new_gap_ids
+        )
     stateless_est = state.raw_corpus_tokens + 120
 
     if not has_live_provider() or state.mode == "demo_trace":
@@ -347,9 +375,12 @@ async def query_blackboard(
         return rec
 
     system_prompt = (
-        "You are a contract audit assistant querying a PERSISTENT, PROVENANCE-TRACKED BLACKBOARD "
-        "(you do NOT re-read raw documents). Answer concisely and accurately, citing entry IDs like [e12] "
-        "plus document and section names. If the blackboard lacks a fact, say so honestly. Return STRICT JSON."
+        "You are a precision contract audit assistant querying a PERSISTENT, PROVENANCE-TRACKED BLACKBOARD "
+        "(plus any compact gap-retrieved clauses shown below — you do NOT re-read full raw documents). "
+        "Answer clearly in short bullet points grouped by topic. Cite individual entry IDs like [e12] [e19] "
+        "(separate brackets per ID). If the user asks what clauses to align or fix, include crisp proposed "
+        "redline language (e.g., 30-day window, backup carve-outs, precedence clause). If a fact is truly "
+        "absent even after targeted retrieval, say so honestly. Return STRICT JSON."
     )
     user_prompt = f"""{bb_context}
 

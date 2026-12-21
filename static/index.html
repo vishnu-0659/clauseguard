@@ -320,7 +320,11 @@
       .replace(/`([^`]+)`/g, '<code class="font-mono text-[11px] px-1 py-0.5 rounded bg-white/10 text-indigo-200">$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong class="text-white font-semibold">$1</strong>')
       .replace(/\*([^*]+)\*/g, '<em class="text-slate-300 italic">$1</em>')
-      .replace(/\[(e\d+)\]/g, '<button type="button" onclick="switchTab(\'blackboard\');inspectEntry(\'$1\')" class="font-mono text-[11px] px-1 py-0.5 rounded bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/35">[$1]</button>');
+      .replace(/\[(e\d+(?:\s*,\s*e\d+)*)\]/g, (_, grp) =>
+        grp.split(',').map(id => id.trim()).map(id =>
+          `<button type="button" onclick="switchTab('blackboard');inspectEntry('${id}')" class="font-mono text-[11px] px-1 py-0.5 rounded bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/35 mr-0.5">[${id}]</button>`
+        ).join('')
+      );
 
     function showError(msg) {
       document.getElementById('errorText').textContent = msg;

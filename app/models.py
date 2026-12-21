@@ -244,6 +244,65 @@ class BlackboardState(BaseModel):
             )
         return "\n".join(lines)
 
+    def gap_snippets(self, question: str, documents: list[DocumentInput] | None, max_total_chars: int = 2400) -> list[dict[str, str]]:
+        """Deterministic gap-triggered targeted clause fetch (zero-LLM, pay-once friendly).
+
+        When a follow-up asks about specific legal concepts (e.g., return-or-destroy, backup
+        carve-outs, mediation, attorney fees) missing from the blackboard, pull ONLY compact
+        matching clause windows (~100-300 tokens total) instead of re-reading full PDFs.
+        """
+        if not documents:
+            return []
+        import re
+
+        stop = {
+            "what", "when", "where", "which", "that", "this", "with", "from", "have", "does",
+            "will", "could", "would", "should", "about", "there", "their", "into", "more",
+            "after", "before", "much", "many", "they", "them", "your", "exist", "across",
+            "between", "exact", "clauses", "align", "signing", "these", "pdfs", "documents",
+            "conflicts", "obligations", "should", "ask",
+        }
+        q_terms = [
+            w for w in re.split(r"[^a-z0-9]+", question.lower())
+            if len(w) >= 4 and w not in stop
+        ]
+        # Expand key legal stems slightly so "destroy" also catches "destruction", "return" -> "returning"
+        stems: list[str] = []
+        for t in q_terms:
+            stem = t[:6] if len(t) > 6 else t
+            if stem not in stems:
+                stems.append(stem)
+        if not stems:
+            return []
+
+        existing_text = " ".join(
+            f"{e.title} {e.content} {e.source.evidence if e.source else ''}" for e in self.entries
+        ).lower()
+        # Only fetch snippets for stems that are weak/missing in the blackboard
+        missing_stems = [s for s in stems if existing_text.count(s) < 2]
+        if not missing_stems:
+            return []
+
+        pattern = re.compile(r"(" + "|".join(re.escape(s) for s in missing_stems) + r")\w*", re.I)
+        snippets: list[dict[str, str]] = []
+        used_chars = 0
+        for doc in documents:
+            doc_hits = 0
+            last_end = -1
+            for m in pattern.finditer(doc.content):
+                if doc_hits >= 2 or used_chars >= max_total_chars:
+                    break
+                start = max(0, m.start() - 150)
+                end = min(len(doc.content), m.end() + 260)
+                if start < last_end:
+                    continue
+                last_end = end
+                chunk = doc.content[start:end].replace("\n", " ").strip()
+                snippets.append({"document": doc.name, "term": m.group(0), "excerpt": chunk})
+                used_chars += len(chunk)
+                doc_hits += 1
+        return snippets
+
     def compute_totals(self) -> dict:
         ingest_prompt = sum(m.prompt_tokens for m in self.metrics)
         ingest_completion = sum(m.completion_tokens for m in self.metrics)

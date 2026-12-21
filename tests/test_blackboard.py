@@ -50,6 +50,22 @@ def test_blackboard_confidence_decay_and_signal_resolution() -> None:
     assert state.compute_totals()["contradictions_found"] == 1
 
 
+def test_gap_snippets_finds_missing_clauses() -> None:
+    from app.models import DocumentInput
+
+    state = BlackboardState(session_id="gap1", title="Gap Test", raw_corpus_tokens=1500)
+    docs = [
+        DocumentInput(
+            name="NDA.txt",
+            content="Section 6: Upon request, Recipient shall promptly return or destroy all copies and backups.",
+        )
+    ]
+    hits = state.gap_snippets("What are the return-or-destroy obligations?", docs)
+    assert len(hits) >= 1
+    assert hits[0]["document"] == "NDA.txt"
+    assert "return" in hits[0]["excerpt"].lower() or "destroy" in hits[0]["excerpt"].lower()
+
+
 def test_all_sample_packs_build_valid_traces() -> None:
     summaries = list_sample_summaries()
     assert len(summaries) == 3
