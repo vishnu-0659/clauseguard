@@ -1,0 +1,205 @@
+"""Unified async LLM client: Gemini Flash primary + Groq fallback + real token/cost meter.
+
+Uses httpx directly (no heavy SDKs) for fast cold starts on Vercel Python serverless.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from typing import Any
+
+import httpx
+
+from app.models import CallMetric
+
+# Published indicative per-1M-token USD pricing for transparent cost comparisons
+MODEL_PRICING_PER_M: dict[str, tuple[float, float]] = {
+    "gemini-2.5-flash": (0.30, 2.50),
+    "gemini-2.0-flash": (0.10, 0.40),
+    "gemini-2.5-flash-lite": (0.10, 0.40),
+    "llama-3.3-70b-versatile": (0.59, 0.79),
+    "llama-3.1-8b-instant": (0.05, 0.08),
+    "qwen/qwen3-32b": (0.29, 0.59),
+}
+
+
+def est_cost(model: str, prompt_tokens: int, completion_tokens: int) -> float:
+    in_rate, out_rate = MODEL_PRICING_PER_M.get(model, (0.30, 1.50))
+    return round((prompt_tokens * in_rate + completion_tokens * out_rate) / 1_000_000, 6)
+
+
+def has_live_provider() -> bool:
+    return bool(os.getenv("GEMINI_API_KEY") or os.getenv("GROQ_API_KEY"))
+
+
+def configured_providers() -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    if os.getenv("GEMINI_API_KEY"):
+        out.append({"provider": "gemini", "model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash")})
+    if os.getenv("GROQ_API_KEY"):
+        out.append({"provider": "groq", "model": os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")})
+    if os.getenv("IRYS_API_KEY"):
+        out.append({"provider": "irys", "model": "irys-long-context"})
+    return out
+
+
+def _extract_json(text: str) -> dict[str, Any]:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        match = re.search(r"\{[\s\S]*\}", cleaned)
+        if match:
+            return json.loads(match.group(0))
+        raise ValueError(f"Model did not return valid JSON: {cleaned[:240]}")
+
+
+async def _call_gemini(
+    system_prompt: str,
+    user_prompt: str,
+    json_mode: bool,
+    temperature: float,
+    stage: str,
+) -> tuple[str, CallMetric]:
+    api_key = os.environ["GEMINI_API_KEY"]
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+
+    gen_config: dict[str, Any] = {"temperature": temperature, "maxOutputTokens": 4096}
+    if json_mode:
+        gen_config["responseMimeType"] = "application/json"
+
+    payload: dict[str, Any] = {
+        "system_instruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+        "generationConfig": gen_config,
+    }
+
+    t0 = time.perf_counter()
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        resp = await client.post(url, json=payload)
+        resp.raise_for_status()
+        data = resp.json()
+    latency_ms = int((time.perf_counter() - t0) * 1000)
+
+    candidates = data.get("candidates") or []
+    parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+    text = "".join(p.get("text", "") for p in parts).strip()
+    if not text:
+        raise RuntimeError("Empty response from Gemini API.")
+
+    usage = data.get("usageMetadata") or {}
+    pt = int(usage.get("promptTokenCount") or max(1, (len(system_prompt) + len(user_prompt)) // 4))
+    ct = int(usage.get("candidatesTokenCount") or max(1, len(text) // 4))
+    metric = CallMetric(
+        stage=stage,
+        provider="gemini",
+        model=model,
+        prompt_tokens=pt,
+        completion_tokens=ct,
+        total_tokens=pt + ct,
+        latency_ms=latency_ms,
+        est_cost_usd=est_cost(model, pt, ct),
+    )
+    return text, metric
+
+
+async def _call_groq(
+    system_prompt: str,
+    user_prompt: str,
+    json_mode: bool,
+    temperature: float,
+    stage: str,
+) -> tuple[str, CallMetric]:
+    api_key = os.environ["GROQ_API_KEY"]
+    model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    url = "https://api.groq.com/openai/v1/chat/completions"
+
+    payload: dict[str, Any] = {
+        "model": model,
+        "temperature": temperature,
+        "max_tokens": 3072,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+
+    t0 = time.perf_counter()
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        resp = await client.post(
+            url,
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json=payload,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    latency_ms = int((time.perf_counter() - t0) * 1000)
+
+    text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
+    if not text:
+        raise RuntimeError("Empty response from Groq API.")
+
+    usage = data.get("usage") or {}
+    pt = int(usage.get("prompt_tokens") or max(1, (len(system_prompt) + len(user_prompt)) // 4))
+    ct = int(usage.get("completion_tokens") or max(1, len(text) // 4))
+    metric = CallMetric(
+        stage=stage,
+        provider="groq",
+        model=model,
+        prompt_tokens=pt,
+        completion_tokens=ct,
+        total_tokens=pt + ct,
+        latency_ms=latency_ms,
+        est_cost_usd=est_cost(model, pt, ct),
+    )
+    return text, metric
+
+
+async def generate_text(
+    system_prompt: str,
+    user_prompt: str,
+    stage: str,
+    json_mode: bool = False,
+    temperature: float = 0.1,
+) -> tuple[str, CallMetric]:
+    """Call Gemini Flash first, falling back automatically to Groq on error/429."""
+    errors: list[str] = []
+    if os.getenv("GEMINI_API_KEY"):
+        try:
+            return await _call_gemini(system_prompt, user_prompt, json_mode, temperature, stage)
+        except Exception as exc:
+            errors.append(f"gemini: {exc}")
+    if os.getenv("GROQ_API_KEY"):
+        try:
+            return await _call_groq(system_prompt, user_prompt, json_mode, temperature, stage)
+        except Exception as exc:
+            errors.append(f"groq: {exc}")
+    raise RuntimeError(
+        "No live LLM provider succeeded. Configure GEMINI_API_KEY or GROQ_API_KEY in .env. "
+        + (" | ".join(errors) if errors else "")
+    )
+
+
+async def generate_json(
+    system_prompt: str,
+    user_prompt: str,
+    stage: str,
+    temperature: float = 0.1,
+) -> tuple[dict[str, Any], CallMetric]:
+    raw, metric = await generate_text(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        stage=stage,
+        json_mode=True,
+        temperature=temperature,
+    )
+    return _extract_json(raw), metric

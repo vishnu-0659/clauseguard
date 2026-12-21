@@ -1,0 +1,452 @@
+"""ClauseGuard 4-Iteration Stateful Swarm Engine.
+
+Directly modeled on dl1683/irys-stateful-swarms (ant-irys):
+- Iter 0 (seed_planner): Plan before reading -> emit strategy + targeted signals
+- Iter 1 (doc_extractors): Parallel read-once extraction -> grounded observations/calculations/gaps
+- Iter 2 (cross_doc_verifier): Explicit cross-reference & contradiction sweep (directly fixes the
+  verification near-miss gap documented in irys-stateful-swarms), applies confidence decay, resolves signals
+- Iter 3 (query / negotiate): Cheap follow-up Q&A & negotiation email using ONLY compact blackboard state
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from typing import Any
+
+from app.llm import generate_json, has_live_provider
+from app.models import (
+    BlackboardEntry,
+    BlackboardState,
+    DocumentInput,
+    FollowUpRecord,
+    SourceRef,
+    WorkerMeta,
+)
+from app.parsers import estimate_tokens
+from app.stateless import answer_stateless
+
+
+def _safe_severity(val: Any) -> str:
+    s = str(val or "info").lower().strip()
+    return s if s in ("critical", "high", "medium", "low", "info") else "medium"
+
+
+def _safe_type(val: Any) -> str:
+    t = str(val or "observation").lower().strip()
+    return t if t in ("strategy", "observation", "calculation", "analysis", "gap") else "observation"
+
+
+def _safe_priority(val: Any) -> str:
+    p = str(val or "high").lower().strip()
+    return p if p in ("high", "medium", "low") else "medium"
+
+
+def _safe_conf(val: Any, default: float = 0.9) -> float:
+    try:
+        return round(min(1.0, max(0.1, float(val))), 2)
+    except (TypeError, ValueError):
+        return default
+
+
+async def _run_seed_planner(state: BlackboardState, docs: list[DocumentInput], focus: str) -> None:
+    doc_preview = "\n".join(
+        f"- {d.name} ({d.doc_type}, ~{estimate_tokens(d.content)} tokens): {d.content[:350].replace(chr(10), ' ')}..."
+        for d in docs
+    )
+    system_prompt = (
+        "You are seed_planner in a Stateful Swarm legal/contract audit system (inspired by irys-stateful-swarms). "
+        "Before reading full documents, design a concise cross-document audit strategy and 4 to 6 targeted "
+        "verification signals (questions workers must answer). Return STRICT JSON."
+    )
+    user_prompt = f"""Task: {state.title}
+User Focus: {focus}
+Documents available:
+{doc_preview}
+
+Return JSON with this exact shape:
+{{
+  "strategy_title": "short title",
+  "strategy_content": "2-3 sentence verification framework covering baseline terms, cross-doc reconciliation, and entity/jurisdiction checks.",
+  "signals": [
+    {{"content": "Specific verifiable question to check across documents", "priority": "high"}}
+  ]
+}}"""
+    data, metric = await generate_json(system_prompt, user_prompt, stage="iter0_seed_planner")
+    state.metrics.append(metric)
+
+    state.add_entry(
+        BlackboardEntry(
+            id=state.next_entry_id(),
+            type="strategy",
+            category="plan",
+            title=str(data.get("strategy_title") or "Cross-document verification plan")[:120],
+            content=str(data.get("strategy_content") or focus),
+            severity="info",
+            confidence=0.96,
+            created_by=WorkerMeta(worker_id="seed_planner", role="Planner", iteration=0),
+        )
+    )
+    for sig in (data.get("signals") or [])[:6]:
+        q = str(sig.get("content") or "").strip()
+        if q:
+            state.add_signal(q, _safe_priority(sig.get("priority")))
+
+    state.snapshot(
+        0,
+        "Iter 0 — Plan",
+        f"seed_planner emitted strategy + {len(state.signals)} targeted verification signals before reading full docs.",
+    )
+
+
+async def _extract_single_doc(
+    doc: DocumentInput,
+    signals_text: str,
+    focus: str,
+) -> tuple[DocumentInput, dict[str, Any], Any]:
+    system_prompt = (
+        "You are a precision document extraction worker in a Stateful Swarm contract auditor. "
+        "Read THIS single document ONCE and extract structured, grounded findings with exact verbatim quotes "
+        "and section/page references. Never invent text not present in the document. Return STRICT JSON."
+    )
+    user_prompt = f"""Document Name: {doc.name}
+Document Type: {doc.doc_type}
+Audit Focus: {focus}
+
+Active Signals to address (use their IDs in addresses_signals when relevant):
+{signals_text}
+
+Document Content:
+\"\"\"
+{doc.content}
+\"\"\"
+
+Return JSON with this exact shape:
+{{
+  "entries": [
+    {{
+      "type": "observation" | "calculation" | "gap",
+      "category": "entity | notice_period | compensation | deposit | ip | non_compete | clawback | liability | ai_training | privacy | jurisdiction | precedent | trap | other",
+      "title": "short 5-10 word headline",
+      "content": "clear factual finding grounded in this document",
+      "severity": "critical" | "high" | "medium" | "low" | "info",
+      "section": "exact section/clause/page label",
+      "evidence": "short verbatim quote from the document (max 240 chars)",
+      "confidence": 0.95,
+      "addresses_signals": ["s1"]
+    }}
+  ]
+}}
+Extract 4 to 8 highest-signal entries (prioritize legal entities, money/fees, durations, notice periods, IP/data rights, exit penalties, governing law, precedence clauses, and unusual traps)."""
+    data, metric = await generate_json(system_prompt, user_prompt, stage=f"iter1_extract_{doc.name}")
+    return doc, data, metric
+
+
+async def _run_cross_doc_verifier(state: BlackboardState, focus: str) -> None:
+    bb_context = state.compact_context(max_chars=20000)
+    system_prompt = (
+        "You are cross_doc_verifier in a Stateful Swarm contract auditor. "
+        "CRITICAL ROLE: Read ONLY the structured blackboard below (pay-once architecture — do NOT ask for raw docs). "
+        "Perform the explicit verification sweep that catches: "
+        "(1) Direct cross-document contradictions (e.g., notice period, deposit, rent hike, data training vs ownership), "
+        "(2) Legal entity / party name mismatches across documents, "
+        "(3) Missing protections / undisclosed traps promised in one doc or missing entirely, "
+        "(4) Stacked financial or legal exposure (calculations). "
+        "Cite exact supporting entry IDs in supports[], and list contradicted observation IDs in contradicts[] so we can apply confidence decay. "
+        "Return STRICT JSON."
+    )
+    user_prompt = f"""Audit Focus: {focus}
+
+{bb_context}
+
+Return JSON with this exact shape:
+{{
+  "findings": [
+    {{
+      "type": "analysis" | "gap" | "calculation",
+      "category": "contradiction | entity_mismatch | missing_protection | trap",
+      "title": "punchy headline starting with CONTRADICTION / ENTITY MISMATCH / MISSING / etc.",
+      "content": "exact explanation of why these entries conflict or create hidden risk",
+      "severity": "critical" | "high" | "medium",
+      "doc_pair": "DocA.txt ↔ DocB.txt",
+      "section_pair": "§X vs §Y",
+      "evidence": "compact side-by-side comparison quote (e.g. 'Term A ≠ Term B')",
+      "confidence": 0.96,
+      "supports": ["e2", "e5"],
+      "contradicts": ["e2"],
+      "addresses_signals": ["s1"]
+    }}
+  ],
+  "resolved_signals": ["s1", "s2"]
+}}
+Only flag genuine conflicts/risks supported by the blackboard IDs above."""
+    data, metric = await generate_json(system_prompt, user_prompt, stage="iter2_cross_doc_verifier")
+    state.metrics.append(metric)
+
+    valid_ids = {e.id for e in state.entries}
+    for f in (data.get("findings") or [])[:8]:
+        supports = [x for x in (f.get("supports") or []) if x in valid_ids]
+        contradicts = [x for x in (f.get("contradicts") or []) if x in valid_ids]
+        addr = list(f.get("addresses_signals") or [])
+        entry = state.add_entry(
+            BlackboardEntry(
+                id=state.next_entry_id(),
+                type=_safe_type(f.get("type")),
+                category=str(f.get("category") or "contradiction"),
+                title=str(f.get("title") or "Cross-document finding")[:140],
+                content=str(f.get("content") or ""),
+                severity=_safe_severity(f.get("severity")),
+                source=SourceRef(
+                    document=str(f.get("doc_pair") or "Cross-Document"),
+                    section=str(f.get("section_pair") or ""),
+                    evidence=str(f.get("evidence") or "")[:260],
+                ),
+                confidence=_safe_conf(f.get("confidence"), 0.95),
+                supports=supports,
+                contradicts=contradicts,
+                addresses_signals=addr,
+                created_by=WorkerMeta(worker_id="cross_doc_verifier", role="Contradiction Judge", iteration=2),
+            )
+        )
+        if contradicts:
+            state.apply_contradiction_decay(contradicts, factor=0.68, linked_id=entry.id)
+        for sig_id in addr:
+            state.resolve_signal(sig_id, entry.id)
+
+    for sig_id in (data.get("resolved_signals") or []):
+        state.resolve_signal(sig_id, state.entries[-1].id if state.entries else "")
+
+    state.snapshot(
+        2,
+        "Iter 2 — Verify",
+        f"cross_doc_verifier completed explicit verification sweep; total {len(state.entries)} entries, "
+        f"{sum(1 for s in state.signals if s.status == 'addressed')}/{len(state.signals)} signals addressed.",
+    )
+
+
+async def run_stateful_swarm(
+    title: str,
+    documents: list[DocumentInput],
+    focus: str,
+) -> BlackboardState:
+    """Execute full live Stateful Swarm (Iter 0 -> Iter 1 parallel -> Iter 2 cross-doc verifier)."""
+    session_id = uuid.uuid4().hex[:12]
+    raw_tokens = sum(estimate_tokens(d.content) for d in documents)
+    state = BlackboardState(
+        session_id=session_id,
+        title=title,
+        mode="live",
+        documents=[
+            {"name": d.name, "doc_type": d.doc_type, "chars": len(d.content), "est_tokens": estimate_tokens(d.content)}
+            for d in documents
+        ],
+        raw_corpus_tokens=raw_tokens,
+    )
+
+    # Iter 0: Plan before reading
+    await _run_seed_planner(state, documents, focus)
+
+    # Iter 1: Parallel read-once document extraction
+    signals_text = "\n".join(f"- [{s.id}] ({s.priority}) {s.content}" for s in state.signals)
+    results = await asyncio.gather(
+        *[_extract_single_doc(doc, signals_text, focus) for doc in documents]
+    )
+    valid_sig_ids = {s.id for s in state.signals}
+    for doc, data, metric in results:
+        state.metrics.append(metric)
+        worker_id = f"extractor_{doc.name.lower().split('.')[0][:14]}"
+        for raw_e in (data.get("entries") or [])[:8]:
+            content = str(raw_e.get("content") or "").strip()
+            if not content:
+                continue
+            addr = [sid for sid in (raw_e.get("addresses_signals") or []) if sid in valid_sig_ids]
+            entry = state.add_entry(
+                BlackboardEntry(
+                    id=state.next_entry_id(),
+                    type=_safe_type(raw_e.get("type")),
+                    category=str(raw_e.get("category") or "general"),
+                    title=str(raw_e.get("title") or "")[:120],
+                    content=content,
+                    severity=_safe_severity(raw_e.get("severity")),
+                    source=SourceRef(
+                        document=doc.name,
+                        section=str(raw_e.get("section") or ""),
+                        evidence=str(raw_e.get("evidence") or "")[:260],
+                    ),
+                    confidence=_safe_conf(raw_e.get("confidence"), 0.92),
+                    addresses_signals=addr,
+                    created_by=WorkerMeta(worker_id=worker_id, role="Doc Extractor", iteration=1),
+                )
+            )
+            for sid in addr:
+                state.resolve_signal(sid, entry.id)
+
+    state.snapshot(
+        1,
+        "Iter 1 — Extract",
+        f"{len(documents)} parallel workers read each doc once; blackboard now holds {len(state.entries)} grounded entries.",
+    )
+
+    # Iter 2: Explicit cross-document verification & contradiction sweep
+    await _run_cross_doc_verifier(state, focus)
+
+    providers_used = sorted({f"{m.provider}:{m.model}" for m in state.metrics})
+    state.provider_summary = ", ".join(providers_used)
+    state.summary = state.compute_totals()
+    return state
+
+
+async def query_blackboard(
+    state: BlackboardState,
+    raw_documents: list[DocumentInput] | None,
+    question: str,
+    run_stateless_comparison: bool = False,
+) -> FollowUpRecord:
+    """Iter 3: Answer follow-up question cheaply from persistent blackboard state."""
+    bb_context = state.compact_context(max_chars=14000)
+    stateless_est = state.raw_corpus_tokens + 120
+
+    if not has_live_provider() or state.mode == "demo_trace":
+        # Transparent offline/demo replay grounded directly in the blackboard entries
+        q_lower = question.lower()
+        scored: list[tuple[int, BlackboardEntry]] = []
+        keywords = [w for w in q_lower.replace("?", "").replace(",", "").split() if len(w) > 3]
+        for e in state.entries:
+            if e.type == "strategy":
+                continue
+            hay = f"{e.title} {e.content} {e.category}".lower()
+            score = sum(2 if kw in hay else 0 for kw in keywords)
+            if e.category in ("contradiction", "entity_mismatch"):
+                score += 2
+            if e.severity == "critical":
+                score += 1
+            scored.append((score, e))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        top = [e for _, e in scored[:3]]
+        bullets = "\n".join(
+            f"• [{e.id}] **{e.title}** ({e.source.document if e.source else 'Blackboard'} {e.source.section if e.source else ''}): {e.content}"
+            for e in top
+        )
+        answer = (
+            f"Based on the persistent blackboard state (zero raw document re-reads):\n\n{bullets}\n\n"
+            "*(Demo Trace mode — add `GEMINI_API_KEY` or `GROQ_API_KEY` for live generative answers and real API latency/tokens.)*"
+        )
+        stateful_tokens = min(stateless_est // 4, estimate_tokens(bb_context) + 180)
+        rec = FollowUpRecord(
+            question=question,
+            answer=answer,
+            cited_entry_ids=[e.id for e in top],
+            stateful_tokens=stateful_tokens,
+            stateful_latency_ms=48,
+            stateful_cost_usd=round(stateful_tokens * 0.30 / 1_000_000, 6),
+            stateless_est_tokens=max(stateless_est, stateful_tokens * 3),
+            mode="demo_trace",
+        )
+        state.follow_ups.append(rec)
+        state.summary = state.compute_totals()
+        return rec
+
+    system_prompt = (
+        "You are a contract audit assistant querying a PERSISTENT, PROVENANCE-TRACKED BLACKBOARD "
+        "(you do NOT re-read raw documents). Answer concisely and accurately, citing entry IDs like [e12] "
+        "plus document and section names. If the blackboard lacks a fact, say so honestly. Return STRICT JSON."
+    )
+    user_prompt = f"""{bb_context}
+
+QUESTION: {question}
+
+Return JSON:
+{{
+  "answer": "clear, direct answer with inline [eX] citations and actionable guidance",
+  "cited_entry_ids": ["e1", "e5"]
+}}"""
+    data, metric = await generate_json(system_prompt, user_prompt, stage="iter3_blackboard_query")
+    valid_ids = {e.id for e in state.entries}
+    cited = [eid for eid in (data.get("cited_entry_ids") or []) if eid in valid_ids]
+
+    rec = FollowUpRecord(
+        question=question,
+        answer=str(data.get("answer") or ""),
+        cited_entry_ids=cited,
+        stateful_tokens=metric.total_tokens,
+        stateful_latency_ms=metric.latency_ms,
+        stateful_cost_usd=metric.est_cost_usd,
+        stateless_est_tokens=stateless_est,
+        mode="live",
+    )
+
+    if run_stateless_comparison and raw_documents:
+        s_answer, s_metric = await answer_stateless(raw_documents, question)
+        rec.stateless_answer = s_answer
+        rec.stateless_actual_tokens = s_metric.total_tokens
+        rec.stateless_actual_cost_usd = s_metric.est_cost_usd
+        rec.stateless_latency_ms = s_metric.latency_ms
+        rec.stateless_est_tokens = s_metric.total_tokens
+
+    state.follow_ups.append(rec)
+    state.summary = state.compute_totals()
+    return rec
+
+
+async def draft_negotiation_email(
+    state: BlackboardState,
+    tone: str = "collaborative",
+    sender_name: str = "Applicant / Signer",
+) -> dict:
+    """Generate a ready-to-send polite pushback / redline email strictly grounded in the blackboard."""
+    flagged = [
+        e for e in state.entries
+        if e.severity in ("critical", "high") or e.category in ("contradiction", "entity_mismatch", "missing_protection", "trap")
+    ]
+    if not has_live_provider() or state.mode == "demo_trace":
+        points = "\n".join(
+            f"{i+1}. {e.title} ({e.source.document if e.source else 'Document'}, {e.source.section if e.source else ''})\n"
+            f"   → {e.content}\n"
+            f"   → Requested clarification/redline: Please confirm or align this clause in writing before signature."
+            for i, e in enumerate(flagged[:5])
+        )
+        email = {
+            "subject": f"Quick clarifications & proposed edits — {state.title}",
+            "body": (
+                f"Hi Team,\n\n"
+                f"Thank you for sharing the documents for {state.title}. I'm excited to move forward and gave everything "
+                f"a careful read. Before signing, could we clarify and align a few items where the documents currently conflict or leave open exposure?\n\n"
+                f"{points}\n\n"
+                f"Once we have updated language reflecting these clarifications, I'll be glad to sign right away. Happy to hop on a quick 10-minute call if helpful!\n\n"
+                f"Best regards,\n{sender_name}"
+            ),
+            "tone": tone,
+            "cited_entry_ids": [e.id for e in flagged[:5]],
+            "mode": "demo_trace",
+        }
+        state.negotiation_email = email
+        return email
+
+    bb_context = state.compact_context(max_chars=12000)
+    system_prompt = (
+        f"You are an expert contract negotiator drafting a {tone} email on behalf of {sender_name}. "
+        "Cite exact document names, sections, and conflicts from the blackboard. Propose specific, reasonable redlines "
+        "(no aggressive legalese, keep it human and effective). Return STRICT JSON."
+    )
+    user_prompt = f"""{bb_context}
+
+Return JSON:
+{{
+  "subject": "clear, polite subject line",
+  "body": "ready-to-send email with numbered specific redline requests",
+  "cited_entry_ids": ["e1", "e2"]
+}}"""
+    data, metric = await generate_json(system_prompt, user_prompt, stage="iter3_negotiation_email", temperature=0.25)
+    state.metrics.append(metric)
+    valid_ids = {e.id for e in state.entries}
+    email = {
+        "subject": str(data.get("subject") or f"Clarifications — {state.title}"),
+        "body": str(data.get("body") or ""),
+        "tone": tone,
+        "cited_entry_ids": [x for x in (data.get("cited_entry_ids") or []) if x in valid_ids],
+        "mode": "live",
+        "tokens_used": metric.total_tokens,
+    }
+    state.negotiation_email = email
+    state.summary = state.compute_totals()
+    return email

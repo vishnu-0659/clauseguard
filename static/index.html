@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ClauseGuard — Multi-Doc Contradiction Hunter on Stateful Swarms</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+          colors: {
+            obsidian: '#09090d',
+            panel: '#111218',
+            card: '#161822',
+            borderx: '#252836',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background: radial-gradient(circle at 18% 0%, #1a1f3a 0%, #09090d 42%, #09090d 100%); color: #f3f4f6; min-height: 100vh; }
+    .glass { background: rgba(17, 18, 24, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.08); }
+    .card-glow-critical { border-color: rgba(244,63,94,0.45); box-shadow: 0 0 24px -10px rgba(244,63,94,0.35); }
+    .card-glow-high { border-color: rgba(245,158,11,0.40); }
+    .fade-in { animation: fadeIn 0.25s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #0d0e14; }
+    ::-webkit-scrollbar-thumb { background: #2c3144; border-radius: 99px; }
+  </style>
+</head>
+<body class="font-sans antialiased">
+  <!-- Top Navbar -->
+  <header class="sticky top-0 z-30 glass border-x-0 border-t-0">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+      <button onclick="resetToHome()" class="flex items-center gap-2.5 text-left group">
+        <span class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-rose-500 flex items-center justify-center shadow-lg">
+          <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V7l7-4z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4"/>
+          </svg>
+        </span>
+        <div>
+          <div class="font-bold tracking-tight text-sm sm:text-base leading-none">ClauseGuard</div>
+          <div class="text-[10px] text-slate-400 tracking-wide">Built on Stateful Swarms</div>
+        </div>
+      </button>
+      <div class="flex items-center gap-2 sm:gap-3">
+        <span id="modePill" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border border-slate-700 bg-slate-900/70 text-slate-300">
+          <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> Checking mode…
+        </span>
+        <a href="https://github.com/dl1683/irys-stateful-swarms" target="_blank" rel="noopener"
+           class="text-xs text-slate-400 hover:text-white transition px-2.5 py-1.5 rounded-lg hover:bg-white/5">
+          irys-stateful-swarms ↗
+        </a>
+        <button id="exportBtnWrap" onclick="toggleExportMenu()" class="hidden text-xs font-medium bg-white/10 hover:bg-white/15 border border-white/10 px-3 py-1.5 rounded-lg transition">
+          Export ▾
+        </button>
+      </div>
+    </div>
+    <!-- Export Dropdown -->
+    <div id="exportMenu" class="hidden max-w-7xl mx-auto px-4 sm:px-6 relative">
+      <div class="absolute right-4 sm:right-6 top-1 w-52 glass rounded-xl p-1.5 shadow-2xl border border-white/10 z-40">
+        <a id="exportJsonLink" href="#" class="block px-3 py-2 rounded-lg text-xs hover:bg-white/10 text-slate-200">⬇ Blackboard JSON (audit state)</a>
+        <a id="exportMdLink" href="#" class="block px-3 py-2 rounded-lg text-xs hover:bg-white/10 text-slate-200">⬇ Full Audit Report (.md)</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
+    <!-- Error Toast -->
+    <div id="errorBanner" class="hidden mb-6 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 flex items-start justify-between gap-3">
+      <span id="errorText"></span>
+      <button onclick="hideError()" class="text-rose-300 hover:text-white text-xs font-semibold">✕</button>
+    </div>
+
+    <!-- LANDING VIEW -->
+    <section id="landingView" class="fade-in">
+      <div class="max-w-3xl mx-auto text-center mb-10">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-indigo-500/10 border border-indigo-400/25 text-indigo-300 mb-4">
+          <span>Pay-Once Blackboard Architecture</span>
+          <span class="text-indigo-500">•</span>
+          <span>Zero Re-Reads</span>
+        </div>
+        <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
+          Catch hidden traps <span class="bg-gradient-to-r from-indigo-400 via-fuchsia-400 to-rose-400 bg-clip-text text-transparent">across contracts</span> before you sign.
+        </h1>
+        <p class="mt-4 text-sm sm:text-base text-slate-400 leading-relaxed">
+          Stateless AI chatbots re-read every PDF on every question and miss cross-document contradictions.
+          <strong class="text-slate-200">ClauseGuard</strong> runs a 4-iteration <strong class="text-slate-200">Stateful Swarm</strong> that builds a typed, provenance-tracked blackboard once — exposing conflicting clauses, applying confidence decay, cutting follow-up tokens, and drafting your pushback email.
+        </p>
+      </div>
+
+      <!-- Sample Packs -->
+      <div class="mb-10">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-xs font-semibold uppercase tracking-widest text-slate-400">One-Click Multi-Doc Sample Packs</h2>
+          <span class="text-xs text-slate-500">Instant contradiction hunt — no signup</span>
+        </div>
+        <div id="samplesGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="glass rounded-2xl p-5 animate-pulse h-40"></div>
+          <div class="glass rounded-2xl p-5 animate-pulse h-40"></div>
+          <div class="glass rounded-2xl p-5 animate-pulse h-40"></div>
+        </div>
+      </div>
+
+      <!-- Upload Custom Docs -->
+      <div class="glass rounded-2xl p-6 max-w-4xl mx-auto">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-sm font-semibold text-white">Or Audit Your Own Documents</h2>
+            <p class="text-xs text-slate-400">Upload 1–6 PDF, TXT, or MD files (e.g., Offer Letter + NDA + Handbook). Requires <code class="text-indigo-300 font-mono">GEMINI_API_KEY</code> or <code class="text-indigo-300 font-mono">GROQ_API_KEY</code>.</p>
+          </div>
+          <span id="uploadKeyBadge" class="text-[11px] font-medium px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700 self-start">Checking key…</span>
+        </div>
+        <form id="uploadForm" onsubmit="handleUpload(event)" class="space-y-4">
+          <div class="grid sm:grid-cols-2 gap-3">
+            <input id="uploadTitle" type="text" placeholder="Pack title (e.g. Acme Offer + NDA)" class="w-full rounded-xl bg-black/40 border border-white/10 px-3.5 py-2.5 text-sm focus:outline-none focus:border-indigo-400" />
+            <input id="uploadFocus" type="text" placeholder="Focus (optional: notice, IP, deposit, auto-renewal…)" class="w-full rounded-xl bg-black/40 border border-white/10 px-3.5 py-2.5 text-sm focus:outline-none focus:border-indigo-400" />
+          </div>
+          <label class="block border-2 border-dashed border-white/15 hover:border-indigo-400/60 transition rounded-xl p-6 text-center cursor-pointer bg-black/20">
+            <input id="fileInput" type="file" multiple accept=".pdf,.txt,.md" class="hidden" onchange="updateFileList()" />
+            <div class="text-sm text-slate-300 font-medium">Drop or click to attach up to 6 contracts (PDF / TXT / MD)</div>
+            <div id="selectedFiles" class="mt-2 text-xs text-indigo-300">No files selected yet</div>
+          </label>
+          <div class="flex justify-end">
+            <button type="submit" id="uploadSubmitBtn" class="px-5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 transition shadow-lg shadow-indigo-900/40">
+              Run Stateful Swarm Audit →
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- LOADING VIEW -->
+    <section id="loadingView" class="hidden max-w-xl mx-auto py-16 text-center fade-in">
+      <div class="w-12 h-12 mx-auto mb-5 rounded-full border-2 border-indigo-400/30 border-t-indigo-400 animate-spin"></div>
+      <h2 id="loadingTitle" class="text-lg font-bold">Running Stateful Swarm…</h2>
+      <p id="loadingSub" class="text-sm text-slate-400 mt-1">Iter 0: seed_planner generating verification signals…</p>
+      <div class="mt-6 space-y-2 text-left max-w-sm mx-auto text-xs text-slate-400 font-mono">
+        <div id="step0" class="flex items-center gap-2 text-indigo-300"><span>◉</span> Iter 0 — seed_planner (strategy + signals)</div>
+        <div id="step1" class="flex items-center gap-2 opacity-50"><span>○</span> Iter 1 — parallel doc_extractors (read once)</div>
+        <div id="step2" class="flex items-center gap-2 opacity-50"><span>○</span> Iter 2 — cross_doc_verifier (contradictions + decay)</div>
+      </div>
+    </section>
+
+    <!-- RESULTS WORKSPACE -->
+    <section id="resultsView" class="hidden fade-in space-y-6">
+      <!-- Top Session Header -->
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <div class="flex flex-wrap items-center gap-2 mb-1.5">
+            <button onclick="resetToHome()" class="text-xs text-slate-400 hover:text-white">← All Packs</button>
+            <span class="text-slate-600">/</span>
+            <span id="sessionModeBadge" class="text-[11px] font-medium px-2 py-0.5 rounded-full border"></span>
+            <span id="providerText" class="text-[11px] text-slate-500 font-mono"></span>
+          </div>
+          <h1 id="sessionTitle" class="text-2xl sm:text-3xl font-extrabold tracking-tight"></h1>
+          <div id="docChips" class="mt-2 flex flex-wrap gap-1.5"></div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="openNegotiateTab()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-gradient-to-r from-rose-500 to-amber-500 hover:brightness-110 transition shadow-lg">
+            Draft Pushback Email
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI / Proof Metrics Row -->
+      <div id="kpiRow" class="grid grid-cols-2 lg:grid-cols-5 gap-3"></div>
+
+      <!-- Iteration Timeline -->
+      <div class="glass rounded-2xl p-4">
+        <div class="text-[11px] font-semibold uppercase tracking-widest text-slate-400 mb-3">Swarm Evolution Trace</div>
+        <div id="timelineRow" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <div class="flex flex-wrap items-center gap-2 border-b border-white/10 pb-2">
+        <button data-tab="blackboard" onclick="switchTab('blackboard')" class="tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white/10 text-white">
+          Blackboard & Contradictions
+        </button>
+        <button data-tab="proof" onclick="switchTab('proof')" class="tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white">
+          Pay-Once Q&A & Proof Meter
+        </button>
+        <button data-tab="negotiate" onclick="switchTab('negotiate')" class="tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white">
+          Negotiation Email
+        </button>
+        <button data-tab="signals" onclick="switchTab('signals')" class="tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white">
+          Signals & Docs
+        </button>
+      </div>
+
+      <!-- TAB 1: BLACKBOARD -->
+      <div id="tab-blackboard" class="tab-panel grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-8 space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="setFilter('all')" data-filter="all" class="flt-btn text-xs px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/40">All</button>
+            <button onclick="setFilter('contradictions')" data-filter="contradictions" class="flt-btn text-xs px-3 py-1 rounded-full bg-white/5 text-slate-300 border border-white/10">Contradictions & Traps</button>
+            <button onclick="setFilter('observations')" data-filter="observations" class="flt-btn text-xs px-3 py-1 rounded-full bg-white/5 text-slate-300 border border-white/10">Observations (Iter 1)</button>
+            <button onclick="setFilter('gaps')" data-filter="gaps" class="flt-btn text-xs px-3 py-1 rounded-full bg-white/5 text-slate-300 border border-white/10">Gaps & Calcs</button>
+          </div>
+          <div id="entriesList" class="space-y-3"></div>
+        </div>
+
+        <!-- Provenance Inspector Drawer -->
+        <aside class="lg:col-span-4">
+          <div class="glass rounded-2xl p-5 sticky top-20">
+            <div class="text-[11px] font-semibold uppercase tracking-widest text-indigo-300 mb-3">Provenance Inspector</div>
+            <div id="provenancePanel" class="text-sm text-slate-400">
+              Click any blackboard entry to inspect its verbatim source quote, worker provenance, confidence decay, and causal link graph (<code class="text-xs font-mono">supports</code> / <code class="text-xs font-mono">contradicts</code>).
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- TAB 2: PAY-ONCE Q&A + PROOF METER -->
+      <div id="tab-proof" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-7 space-y-4">
+          <div class="glass rounded-2xl p-5 space-y-3">
+            <h3 class="text-sm font-bold">Ask the Persistent Blackboard (No Raw Doc Re-Read)</h3>
+            <div id="suggestedChips" class="flex flex-wrap gap-1.5"></div>
+            <form onsubmit="handleFollowUp(event)" class="space-y-3">
+              <textarea id="followupInput" rows="2" placeholder="Ask anything about these contracts…" class="w-full rounded-xl bg-black/40 border border-white/10 px-3.5 py-2.5 text-sm focus:outline-none focus:border-indigo-400"></textarea>
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <label class="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
+                  <input id="compareStatelessChk" type="checkbox" class="rounded bg-slate-900 border-slate-600" />
+                  Also run live Stateless Re-Read baseline (uses 2nd API call)
+                </label>
+                <button type="submit" id="followupBtn" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 transition">
+                  Query Blackboard →
+                </button>
+              </div>
+            </form>
+          </div>
+          <div id="followupHistory" class="space-y-3"></div>
+        </div>
+
+        <aside class="lg:col-span-5 space-y-4">
+          <div class="glass rounded-2xl p-5">
+            <div class="text-[11px] font-semibold uppercase tracking-widest text-emerald-300 mb-3">Stateful vs. Stateless Token Meter</div>
+            <div id="proofMeterPanel" class="space-y-4 text-sm"></div>
+          </div>
+          <div class="glass rounded-2xl p-5">
+            <div class="text-[11px] font-semibold uppercase tracking-widest text-slate-400 mb-2">Per-Stage API Call Log</div>
+            <div id="metricsTable" class="text-xs font-mono space-y-1.5 max-h-64 overflow-y-auto"></div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- TAB 3: NEGOTIATION EMAIL -->
+      <div id="tab-negotiate" class="tab-panel hidden max-w-4xl space-y-4">
+        <div class="glass rounded-2xl p-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div class="grid sm:grid-cols-2 gap-3 flex-1">
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Tone</label>
+              <select id="negTone" class="w-full rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-sm">
+                <option value="collaborative">Collaborative (polite, effective)</option>
+                <option value="firm">Firm (direct redlines)</option>
+                <option value="concise">Concise (short bullet list)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Your name</label>
+              <input id="negName" type="text" value="Applicant / Signer" class="w-full rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-sm" />
+            </div>
+          </div>
+          <button onclick="generateEmail()" id="negBtn" class="px-5 py-2.5 rounded-xl text-sm font-semibold bg-gradient-to-r from-rose-500 to-amber-500 hover:brightness-110 transition">
+            Generate Draft
+          </button>
+        </div>
+        <div id="emailOutput" class="glass rounded-2xl p-6 hidden space-y-3">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <div class="text-[11px] uppercase tracking-widest text-slate-400">Subject</div>
+              <div id="emailSubject" class="text-base font-bold text-white mt-0.5"></div>
+            </div>
+            <button onclick="copyEmail()" id="copyEmailBtn" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/10 hover:bg-white/20 transition">Copy Email</button>
+          </div>
+          <pre id="emailBody" class="whitespace-pre-wrap font-sans text-sm text-slate-200 leading-relaxed bg-black/30 rounded-xl p-4 border border-white/10"></pre>
+          <div id="emailMeta" class="text-xs text-slate-400"></div>
+        </div>
+      </div>
+
+      <!-- TAB 4: SIGNALS & RAW DOCS -->
+      <div id="tab-signals" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-5 glass rounded-2xl p-5">
+          <h3 class="text-sm font-bold mb-3">Iter 0 Verification Signals</h3>
+          <div id="signalsList" class="space-y-2.5"></div>
+        </div>
+        <div class="lg:col-span-7 glass rounded-2xl p-5">
+          <h3 class="text-sm font-bold mb-3">Source Documents</h3>
+          <div id="docsPreviewList" class="space-y-3"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="max-w-7xl mx-auto px-4 sm:px-6 py-8 mt-8 border-t border-white/5 text-center text-xs text-slate-500">
+    ClauseGuard (MIT License) — Built for <strong class="text-slate-400">IRYS Presents Prove & Build</strong> on the
+    <a href="https://github.com/dl1683/irys-stateful-swarms" target="_blank" rel="noopener" class="text-indigo-400 hover:underline">Stateful Swarms</a>
+    typed blackboard pattern. <em>Informational audit only, not legal advice.</em>
+  </footer>
+
+  <script>
+    let currentState = null;
+    let currentDocs = [];
+    let currentSuggestions = [];
+    let currentFilter = 'all';
+    let liveAvailable = false;
+
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const fmt = (n) => Number(n || 0).toLocaleString();
+
+    function showError(msg) {
+      document.getElementById('errorText').textContent = msg;
+      document.getElementById('errorBanner').classList.remove('hidden');
+    }
+    function hideError() { document.getElementById('errorBanner').classList.add('hidden'); }
+
+    function resetToHome() {
+      document.getElementById('resultsView').classList.add('hidden');
+      document.getElementById('loadingView').classList.add('hidden');
+      document.getElementById('landingView').classList.remove('hidden');
+      document.getElementById('exportBtnWrap').classList.add('hidden');
+      document.getElementById('exportMenu').classList.add('hidden');
+      hideError();
+    }
+
+    function toggleExportMenu() {
+      document.getElementById('exportMenu').classList.toggle('hidden');
+    }
+
+    async function init() {
+      try {
+        const res = await fetch('/api/samples');
+        const data = await res.json();
+        liveAvailable = !!data.live_mode_available;
+        const pill = document.getElementById('modePill');
+        pill.classList.remove('hidden');
+        if (liveAvailable) {
+          pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Live LLM Ready';
+          pill.className = 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border border-emerald-500/30 bg-emerald-500/10 text-emerald-300';
+          const b = document.getElementById('uploadKeyBadge');
+          b.textContent = 'Live API Ready';
+          b.className = 'text-[11px] font-medium px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 self-start';
+        } else {
+          pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Demo Trace Mode';
+          pill.className = 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border border-amber-500/30 bg-amber-500/10 text-amber-300';
+          const b = document.getElementById('uploadKeyBadge');
+          b.textContent = 'Add API key in .env for custom uploads';
+          b.className = 'text-[11px] font-medium px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30 self-start';
+        }
+
+        const grid = document.getElementById('samplesGrid');
+        grid.innerHTML = data.samples.map(s => `
+          <button onclick="runSample('${esc(s.id)}')" class="text-left glass hover:border-indigo-400/60 transition rounded-2xl p-5 flex flex-col justify-between group">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-2.5">
+                <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-400/20">${esc(s.badge)}</span>
+                <span class="text-[11px] text-slate-500 font-mono">${s.doc_count} docs • ~${fmt(s.est_tokens)} tok</span>
+              </div>
+              <h3 class="text-base font-bold text-white group-hover:text-indigo-200 transition">${esc(s.title)}</h3>
+              <p class="mt-1.5 text-xs text-slate-400 leading-relaxed">${esc(s.tagline)}</p>
+            </div>
+            <div class="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-xs">
+              <span class="text-slate-500 truncate pr-2">${s.doc_names.map(esc).join(' · ')}</span>
+              <span class="text-indigo-400 font-semibold whitespace-nowrap">Audit →</span>
+            </div>
+          </button>
+        `).join('');
+      } catch (e) {
+        showError('Failed to connect to ClauseGuard backend: ' + e.message);
+      }
+    }
+
+    function updateFileList() {
+      const files = Array.from(document.getElementById('fileInput').files || []);
+      document.getElementById('selectedFiles').textContent = files.length
+        ? files.map(f => `${f.name} (${Math.max(1, Math.round(f.size/1024))} KB)`).join(' · ')
+        : 'No files selected yet';
+    }
+
+    function showLoading(title) {
+      hideError();
+      document.getElementById('landingView').classList.add('hidden');
+      document.getElementById('resultsView').classList.add('hidden');
+      document.getElementById('loadingView').classList.remove('hidden');
+      document.getElementById('loadingTitle').textContent = title;
+      let step = 0;
+      const timer = setInterval(() => {
+        step++;
+        if (step === 1) {
+          document.getElementById('step1').className = 'flex items-center gap-2 text-indigo-300';
+          document.getElementById('step1').firstChild.textContent = '◉';
+          document.getElementById('loadingSub').textContent = 'Iter 1: Parallel workers reading each document once…';
+        } else if (step === 2) {
+          document.getElementById('step2').className = 'flex items-center gap-2 text-rose-300';
+          document.getElementById('step2').firstChild.textContent = '◉';
+          document.getElementById('loadingSub').textContent = 'Iter 2: cross_doc_verifier hunting contradictions & traps…';
+          clearInterval(timer);
+        }
+      }, 900);
+      return timer;
+    }
+
+    async function runSample(sampleId) {
+      const timer = showLoading('Auditing sample contract pack…');
+      try {
+        const res = await fetch(`/api/analyze/sample/${encodeURIComponent(sampleId)}`, { method: 'POST' });
+        clearInterval(timer);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Analysis failed');
+        mountResults(data);
+      } catch (e) {
+        clearInterval(timer);
+        resetToHome();
+        showError(e.message);
+      }
+    }
+
+    async function handleUpload(ev) {
+      ev.preventDefault();
+      const files = document.getElementById('fileInput').files;
+      if (!files || !files.length) { showError('Attach at least 1 PDF, TXT, or MD file.'); return; }
+      const fd = new FormData();
+      for (const f of files) fd.append('files', f);
+      fd.append('title', document.getElementById('uploadTitle').value.trim() || 'Uploaded Contract Pack');
+      fd.append('focus', document.getElementById('uploadFocus').value.trim() || 'Find hidden traps, obligations, dates, fees, and cross-document contradictions.');
+      const timer = showLoading('Running live Stateful Swarm on your files…');
+      try {
+        const res = await fetch('/api/analyze/upload', { method: 'POST', body: fd });
+        clearInterval(timer);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Upload audit failed');
+        mountResults(data);
+      } catch (e) {
+        clearInterval(timer);
+        resetToHome();
+        showError(e.message);
+      }
+    }
+
+    function mountResults(data) {
+      currentState = data.state;
+      currentDocs = data.documents_preview || [];
+      currentSuggestions = data.suggested_questions || [];
+      currentFilter = 'all';
+
+      document.getElementById('loadingView').classList.add('hidden');
+      document.getElementById('landingView').classList.add('hidden');
+      document.getElementById('resultsView').classList.remove('hidden');
+      document.getElementById('exportBtnWrap').classList.remove('hidden');
+      document.getElementById('exportJsonLink').href = `/api/export/${encodeURIComponent(currentState.session_id)}/json`;
+      document.getElementById('exportMdLink').href = `/api/export/${encodeURIComponent(currentState.session_id)}/markdown`;
+
+      document.getElementById('sessionTitle').textContent = currentState.title;
+      const badge = document.getElementById('sessionModeBadge');
+      if (currentState.mode === 'live') {
+        badge.textContent = 'LIVE SWARM RUN';
+        badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 text-emerald-300';
+      } else {
+        badge.textContent = 'DEMO TRACE (no API key)';
+        badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-300';
+      }
+      document.getElementById('providerText').textContent = currentState.provider_summary || '';
+      document.getElementById('docChips').innerHTML = (currentState.documents || []).map(d =>
+        `<span class="text-[11px] font-mono px-2.5 py-0.5 rounded-lg bg-white/5 border border-white/10 text-slate-300">${esc(d.name)} <span class="text-slate-500">(~${fmt(d.est_tokens)} tok)</span></span>`
+      ).join('');
+
+      document.getElementById('suggestedChips').innerHTML = currentSuggestions.map(q =>
+        `<button type="button" onclick="useSuggested(${JSON.stringify(q).replace(/"/g,'&quot;')})" class="text-[11px] text-left px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-400/20 text-indigo-200 transition">${esc(q)}</button>`
+      ).join('');
+
+      document.getElementById('emailOutput').classList.add('hidden');
+      switchTab('blackboard');
+      renderAll();
+
+      // Auto-select top contradiction in provenance drawer
+      const firstCrit = (currentState.entries || []).find(e => e.category === 'contradiction') || (currentState.entries || [])[0];
+      if (firstCrit) inspectEntry(firstCrit.id);
+    }
+
+    function renderAll() {
+      renderKPIs();
+      renderTimeline();
+      renderEntries();
+      renderFollowUps();
+      renderProofMeter();
+      renderSignalsAndDocs();
+    }
+
+    function renderKPIs() {
+      const s = currentState.summary || {};
+      const items = [
+        { label: 'Contradictions / Mismatches', val: s.contradictions_found || 0, accent: 'text-rose-400' },
+        { label: 'Critical / High Findings', val: s.critical_high_findings || 0, accent: 'text-amber-400' },
+        { label: 'Blackboard Entries', val: s.blackboard_entries || 0, accent: 'text-indigo-300' },
+        { label: 'Signals Addressed', val: `${s.signals_addressed || 0}/${s.signals_total || 0}`, accent: 'text-emerald-400' },
+        { label: 'Ingest Cost (Est.)', val: `$${Number(s.ingest_cost_usd || 0).toFixed(4)}`, accent: 'text-cyan-300' },
+      ];
+      document.getElementById('kpiRow').innerHTML = items.map(k => `
+        <div class="glass rounded-xl p-4">
+          <div class="text-[11px] text-slate-400">${k.label}</div>
+          <div class="text-2xl font-extrabold font-mono mt-1 ${k.accent}">${k.val}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderTimeline() {
+      document.getElementById('timelineRow').innerHTML = (currentState.snapshots || []).map(sn => `
+        <div class="rounded-xl bg-black/30 border border-white/10 p-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-indigo-300">${esc(sn.label)}</span>
+            <span class="text-[10px] font-mono text-slate-400">${sn.entries_count} entries • ${sn.signals_addressed}/${sn.signals_addressed + sn.signals_open} sig</span>
+          </div>
+          <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">${esc(sn.summary)}</p>
+        </div>
+      `).join('');
+    }
+
+    function sevBadge(sev) {
+      const m = {
+        critical: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+        high: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+        medium: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+        low: 'bg-slate-500/20 text-slate-300 border-slate-500/30',
+        info: 'bg-slate-700/30 text-slate-300 border-slate-600/30',
+      };
+      return m[sev] || m.info;
+    }
+
+    function setFilter(f) {
+      currentFilter = f;
+      document.querySelectorAll('.flt-btn').forEach(b => {
+        b.className = b.dataset.filter === f
+          ? 'flt-btn text-xs px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/40'
+          : 'flt-btn text-xs px-3 py-1 rounded-full bg-white/5 text-slate-300 border border-white/10';
+      });
+      renderEntries();
+    }
+
+    function renderEntries() {
+      let list = (currentState.entries || []).filter(e => e.type !== 'strategy');
+      if (currentFilter === 'contradictions') list = list.filter(e => ['contradiction','entity_mismatch','missing_protection','trap'].includes(e.category));
+      if (currentFilter === 'observations') list = list.filter(e => e.type === 'observation');
+      if (currentFilter === 'gaps') list = list.filter(e => e.type === 'gap' || e.type === 'calculation');
+
+      // Show cross-doc verifier findings first
+      list.sort((a, b) => (b.created_by.iteration - a.created_by.iteration) || (a.severity === 'critical' ? -1 : 1));
+
+      document.getElementById('entriesList').innerHTML = list.map(e => {
+        const glow = e.severity === 'critical' ? 'card-glow-critical' : e.severity === 'high' ? 'card-glow-high' : '';
+        const decay = e.original_confidence !== null && e.original_confidence !== undefined
+          ? `<span class="text-[10px] font-mono text-rose-300 line-through">${e.original_confidence.toFixed(2)}</span> <span class="text-[10px] font-mono text-amber-300">→ ${e.confidence.toFixed(2)}</span>`
+          : `<span class="text-[10px] font-mono text-slate-400">conf ${e.confidence.toFixed(2)}</span>`;
+        return `
+          <button onclick="inspectEntry('${esc(e.id)}')" class="w-full text-left glass ${glow} hover:border-indigo-400/60 transition rounded-2xl p-4 block">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="font-mono text-[11px] font-semibold text-indigo-300">[${esc(e.id)}]</span>
+                <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full border ${sevBadge(e.severity)}">${esc(e.severity)}</span>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-slate-300">${esc(e.type)} / ${esc(e.category)}</span>
+              </div>
+              <div class="flex items-center gap-2">${decay}</div>
+            </div>
+            <h4 class="text-sm font-bold text-white">${esc(e.title || e.category)}</h4>
+            <p class="text-xs text-slate-300 mt-1 leading-relaxed">${esc(e.content)}</p>
+            ${e.source ? `<div class="mt-2.5 text-[11px] font-mono text-slate-400 truncate">📄 ${esc(e.source.document)} ${e.source.section ? '· ' + esc(e.source.section) : ''}</div>` : ''}
+          </button>
+        `;
+      }).join('') || '<div class="glass rounded-xl p-6 text-center text-sm text-slate-400">No entries match this filter.</div>';
+    }
+
+    function inspectEntry(id) {
+      const e = (currentState.entries || []).find(x => x.id === id);
+      if (!e) return;
+      const decayHtml = e.original_confidence != null
+        ? `<div class="rounded-lg bg-rose-500/10 border border-rose-500/30 p-2.5 text-xs text-rose-200">
+             <strong>Confidence decayed:</strong> ${e.original_confidence.toFixed(2)} → ${e.confidence.toFixed(2)} after cross-document contradiction.
+           </div>`
+        : '';
+      const linksHtml = (e.supports?.length || e.contradicts?.length)
+        ? `<div class="space-y-1.5 text-xs">
+             ${e.supports?.length ? `<div><span class="text-slate-400">Supports:</span> ${e.supports.map(x => `<button onclick="inspectEntry('${esc(x)}')" class="font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 mr-1">[${esc(x)}]</button>`).join('')}</div>` : ''}
+             ${e.contradicts?.length ? `<div><span class="text-slate-400">Contradicts:</span> ${e.contradicts.map(x => `<button onclick="inspectEntry('${esc(x)}')" class="font-mono px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 mr-1">[${esc(x)}]</button>`).join('')}</div>` : ''}
+           </div>`
+        : '';
+
+      document.getElementById('provenancePanel').innerHTML = `
+        <div class="space-y-3 fade-in">
+          <div class="flex items-center gap-2">
+            <span class="font-mono text-xs font-bold text-indigo-300">[${esc(e.id)}]</span>
+            <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full border ${sevBadge(e.severity)}">${esc(e.severity)}</span>
+          </div>
+          <h4 class="text-base font-bold text-white leading-snug">${esc(e.title)}</h4>
+          <p class="text-xs text-slate-300 leading-relaxed">${esc(e.content)}</p>
+          ${decayHtml}
+          ${e.source ? `
+            <div class="rounded-xl bg-black/40 border border-white/10 p-3 space-y-1">
+              <div class="text-[10px] uppercase tracking-wider text-slate-500">Verbatim Source Quote</div>
+              <div class="text-xs font-mono text-indigo-200">${esc(e.source.document)} ${e.source.section ? '· ' + esc(e.source.section) : ''}</div>
+              ${e.source.evidence ? `<blockquote class="text-xs italic text-slate-200 border-l-2 border-indigo-400 pl-2.5 mt-1.5">"${esc(e.source.evidence)}"</blockquote>` : ''}
+            </div>
+          ` : ''}
+          ${linksHtml}
+          <div class="pt-2 border-t border-white/10 text-[11px] font-mono text-slate-500">
+            Worker: ${esc(e.created_by.worker_id)} (${esc(e.created_by.role)}) · Iter ${e.created_by.iteration}
+          </div>
+        </div>
+      `;
+    }
+
+    function useSuggested(q) {
+      document.getElementById('followupInput').value = q;
+      switchTab('proof');
+    }
+
+    async function handleFollowUp(ev) {
+      ev.preventDefault();
+      const q = document.getElementById('followupInput').value.trim();
+      if (!q) return;
+      const btn = document.getElementById('followupBtn');
+      btn.disabled = true; btn.textContent = 'Querying…';
+      try {
+        const res = await fetch('/api/followup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session_id: currentState.session_id,
+            question: q,
+            run_stateless_comparison: document.getElementById('compareStatelessChk').checked,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Query failed');
+        currentState.follow_ups.push(data.record);
+        currentState.summary = data.summary;
+        document.getElementById('followupInput').value = '';
+        renderFollowUps();
+        renderProofMeter();
+        renderKPIs();
+      } catch (e) {
+        showError(e.message);
+      } finally {
+        btn.disabled = false; btn.textContent = 'Query Blackboard →';
+      }
+    }
+
+    function renderFollowUps() {
+      const box = document.getElementById('followupHistory');
+      if (!currentState.follow_ups?.length) {
+        box.innerHTML = `<div class="glass rounded-xl p-5 text-xs text-slate-400">Ask a question above to watch follow-up queries read only the compact blackboard instead of re-reading raw documents.</div>`;
+        return;
+      }
+      box.innerHTML = currentState.follow_ups.slice().reverse().map(f => {
+        const pct = f.stateless_est_tokens > 0 ? Math.round((1 - f.stateful_tokens / f.stateless_est_tokens) * 100) : 0;
+        return `
+          <div class="glass rounded-2xl p-4 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="text-sm font-bold text-white">Q: ${esc(f.question)}</div>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">${pct > 0 ? `-${pct}% tok` : `${fmt(f.stateful_tokens)} tok`}</span>
+            </div>
+            <div class="text-xs text-slate-200 whitespace-pre-wrap leading-relaxed">${esc(f.answer)}</div>
+            <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10 text-[11px] font-mono text-slate-400">
+              <span>Stateful: <strong class="text-emerald-300">${fmt(f.stateful_tokens)} tok</strong> (${f.stateful_latency_ms}ms)</span>
+              <span>vs Stateless: <strong class="text-rose-300">~${fmt(f.stateless_est_tokens)} tok</strong>${f.stateless_actual_tokens ? ` (measured live!)` : ' (raw corpus est.)'}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderProofMeter() {
+      const s = currentState.summary || {};
+      const stf = s.followup_stateful_tokens || 0;
+      const stl = s.followup_stateless_tokens_est || 0;
+      const maxVal = Math.max(stf, stl, s.raw_corpus_tokens || 1);
+      const stfW = Math.max(4, Math.round((stf / maxVal) * 100));
+      const stlW = Math.max(4, Math.round((stl / maxVal) * 100));
+
+      document.getElementById('proofMeterPanel').innerHTML = `
+        <div class="text-xs text-slate-400">
+          Raw corpus: <strong class="text-white font-mono">${fmt(s.raw_corpus_tokens)} tok</strong> ·
+          Follow-ups run: <strong class="text-white font-mono">${s.followup_count || 0}</strong>
+        </div>
+        ${stl > 0 ? `
+          <div class="space-y-2.5">
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-rose-300 font-medium">Stateless Re-Read (follow-ups)</span>
+                <span class="font-mono text-rose-200">${fmt(stl)} tok</span>
+              </div>
+              <div class="h-3 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-gradient-to-r from-rose-500 to-amber-500 rounded-full" style="width:${stlW}%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-emerald-300 font-medium">Stateful Blackboard (follow-ups)</span>
+                <span class="font-mono text-emerald-200">${fmt(stf)} tok</span>
+              </div>
+              <div class="h-3 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-emerald-400 rounded-full" style="width:${stfW}%"></div></div>
+            </div>
+            <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 text-center">
+              <div class="text-2xl font-extrabold font-mono text-emerald-300">${s.followup_savings_pct || 0}%</div>
+              <div class="text-[11px] text-emerald-200">fewer follow-up tokens vs stateless re-reading</div>
+            </div>
+          </div>
+        ` : `<div class="rounded-xl bg-black/30 border border-white/10 p-3 text-xs text-slate-400">Run 1–2 follow-up questions on the left to populate the live Stateless vs. Stateful savings bar chart!</div>`}
+      `;
+
+      document.getElementById('metricsTable').innerHTML = (currentState.metrics || []).map(m => `
+        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/5">
+          <span class="text-indigo-200 truncate">${esc(m.stage)}</span>
+          <span class="text-slate-400 whitespace-nowrap">${fmt(m.total_tokens)} tok · ${m.latency_ms}ms</span>
+        </div>
+      `).join('');
+    }
+
+    function openNegotiateTab() {
+      switchTab('negotiate');
+      if (!currentState.negotiation_email) generateEmail();
+    }
+
+    async function generateEmail() {
+      const btn = document.getElementById('negBtn');
+      btn.disabled = true; btn.textContent = 'Drafting…';
+      try {
+        const res = await fetch('/api/negotiate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session_id: currentState.session_id,
+            tone: document.getElementById('negTone').value,
+            sender_name: document.getElementById('negName').value.trim() || 'Applicant / Signer',
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Draft failed');
+        currentState.negotiation_email = data.email;
+        document.getElementById('emailOutput').classList.remove('hidden');
+        document.getElementById('emailSubject').textContent = data.email.subject;
+        document.getElementById('emailBody').textContent = data.email.body;
+        document.getElementById('emailMeta').textContent = `Cites ${(data.email.cited_entry_ids || []).map(id => `[${id}]`).join(', ')} · Mode: ${data.email.mode}`;
+      } catch (e) {
+        showError(e.message);
+      } finally {
+        btn.disabled = false; btn.textContent = 'Generate Draft';
+      }
+    }
+
+    async function copyEmail() {
+      const txt = `Subject: ${document.getElementById('emailSubject').textContent}\n\n${document.getElementById('emailBody').textContent}`;
+      await navigator.clipboard.writeText(txt);
+      const b = document.getElementById('copyEmailBtn');
+      b.textContent = 'Copied!';
+      setTimeout(() => b.textContent = 'Copy Email', 1600);
+    }
+
+    function renderSignalsAndDocs() {
+      document.getElementById('signalsList').innerHTML = (currentState.signals || []).map(s => `
+        <div class="rounded-xl bg-black/30 border border-white/10 p-3">
+          <div class="flex items-center justify-between mb-1">
+            <span class="font-mono text-xs text-indigo-300">[${esc(s.id)}]</span>
+            <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full ${s.status === 'addressed' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}">${esc(s.status)}</span>
+          </div>
+          <div class="text-xs text-slate-200">${esc(s.content)}</div>
+          ${s.resolved_by?.length ? `<div class="mt-1.5 text-[10px] font-mono text-slate-400">Resolved by: ${s.resolved_by.map(esc).join(', ')}</div>` : ''}
+        </div>
+      `).join('');
+
+      document.getElementById('docsPreviewList').innerHTML = currentDocs.map(d => `
+        <details class="rounded-xl bg-black/30 border border-white/10 p-3">
+          <summary class="cursor-pointer text-xs font-mono text-indigo-200 font-semibold">${esc(d.name)}</summary>
+          <pre class="mt-2 whitespace-pre-wrap text-[11px] font-mono text-slate-300 leading-relaxed max-h-72 overflow-y-auto">${esc(d.content)}</pre>
+        </details>
+      `).join('');
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById(`tab-${name}`).classList.remove('hidden');
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        b.className = b.dataset.tab === name
+          ? 'tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white/10 text-white'
+          : 'tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white';
+      });
+    }
+
+    init();
+  </script>
+</body>
+</html>

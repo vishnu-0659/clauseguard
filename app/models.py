@@ -1,0 +1,264 @@
+"""Typed, provenance-tracked Blackboard schema inspired by dl1683/irys-stateful-swarms.
+
+Mirrors the core concepts of ant-irys:
+- Entry types: strategy, observation, calculation, analysis, gap
+- Signals: targeted questions created before reading (open -> addressed | expired)
+- Source provenance: document, section/page, verbatim evidence quote
+- Causal links: supports[], contradicts[], addresses_signals[]
+- Confidence decay when a cross-document verifier flags a contradiction
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Literal
+from pydantic import BaseModel, Field
+
+EntryType = Literal["strategy", "observation", "calculation", "analysis", "gap"]
+SignalStatus = Literal["open", "addressed", "expired"]
+Severity = Literal["critical", "high", "medium", "low", "info"]
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class DocumentInput(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    content: str = Field(..., min_length=1)
+    doc_type: str = Field(default="contract", max_length=60)
+
+
+class SourceRef(BaseModel):
+    document: str
+    section: str = ""
+    evidence: str = ""
+
+
+class WorkerMeta(BaseModel):
+    worker_id: str
+    role: str
+    iteration: int
+    timestamp: str = Field(default_factory=utc_now_iso)
+
+
+class BlackboardEntry(BaseModel):
+    id: str
+    type: EntryType
+    category: str = "general"  # e.g. compensation, notice_period, ip, entity, contradiction, trap
+    title: str = ""
+    content: str
+    severity: Severity = "info"
+    source: SourceRef | None = None
+    confidence: float = Field(default=0.9, ge=0.0, le=1.0)
+    original_confidence: float | None = None
+    supports: list[str] = Field(default_factory=list)
+    contradicts: list[str] = Field(default_factory=list)
+    addresses_signals: list[str] = Field(default_factory=list)
+    created_by: WorkerMeta
+
+
+class Signal(BaseModel):
+    id: str
+    type: Literal["question"] = "question"
+    content: str
+    priority: Literal["high", "medium", "low"] = "high"
+    status: SignalStatus = "open"
+    resolved_by: list[str] = Field(default_factory=list)
+
+
+class IterationSnapshot(BaseModel):
+    iteration: int
+    label: str
+    entries_count: int
+    signals_open: int
+    signals_addressed: int
+    summary: str
+
+
+class CallMetric(BaseModel):
+    stage: str
+    provider: str
+    model: str
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    latency_ms: int
+    est_cost_usd: float
+
+
+class FollowUpRecord(BaseModel):
+    question: str
+    answer: str
+    cited_entry_ids: list[str] = Field(default_factory=list)
+    stateful_tokens: int
+    stateful_latency_ms: int
+    stateful_cost_usd: float
+    stateless_est_tokens: int
+    stateless_actual_tokens: int | None = None
+    stateless_actual_cost_usd: float | None = None
+    stateless_answer: str | None = None
+    stateless_latency_ms: int | None = None
+    mode: Literal["live", "demo_trace"] = "live"
+
+
+class BlackboardState(BaseModel):
+    session_id: str
+    title: str
+    created_at: str = Field(default_factory=utc_now_iso)
+    mode: Literal["live", "demo_trace"] = "live"
+    provider_summary: str = ""
+    documents: list[dict] = Field(default_factory=list)  # name, chars, est_tokens, doc_type
+    raw_corpus_tokens: int = 0
+    entries: list[BlackboardEntry] = Field(default_factory=list)
+    signals: list[Signal] = Field(default_factory=list)
+    snapshots: list[IterationSnapshot] = Field(default_factory=list)
+    metrics: list[CallMetric] = Field(default_factory=list)
+    follow_ups: list[FollowUpRecord] = Field(default_factory=list)
+    negotiation_email: dict | None = None
+    summary: dict = Field(default_factory=dict)
+
+    _entry_seq: int = 0
+    _signal_seq: int = 0
+
+    def next_entry_id(self) -> str:
+        self._entry_seq += 1
+        return f"e{self._entry_seq}"
+
+    def next_signal_id(self) -> str:
+        self._signal_seq += 1
+        return f"s{self._signal_seq}"
+
+    def add_entry(self, entry: BlackboardEntry) -> BlackboardEntry:
+        self.entries.append(entry)
+        return entry
+
+    def add_signal(self, content: str, priority: Literal["high", "medium", "low"] = "high") -> Signal:
+        sig = Signal(id=self.next_signal_id(), content=content, priority=priority)
+        self.signals.append(sig)
+        return sig
+
+    def apply_contradiction_decay(self, entry_ids: list[str], factor: float = 0.72, linked_id: str = "") -> None:
+        """Reduce confidence on entries contradicted by later cross-document verification."""
+        id_set = set(entry_ids)
+        for entry in self.entries:
+            if entry.id in id_set:
+                if entry.original_confidence is None:
+                    entry.original_confidence = entry.confidence
+                entry.confidence = round(max(0.15, entry.confidence * factor), 2)
+                if linked_id and linked_id not in entry.contradicts:
+                    entry.contradicts.append(linked_id)
+
+    def resolve_signal(self, signal_id: str, entry_id: str) -> None:
+        for sig in self.signals:
+            if sig.id == signal_id:
+                sig.status = "addressed"
+                if entry_id not in sig.resolved_by:
+                    sig.resolved_by.append(entry_id)
+
+    def snapshot(self, iteration: int, label: str, summary: str) -> IterationSnapshot:
+        snap = IterationSnapshot(
+            iteration=iteration,
+            label=label,
+            entries_count=len(self.entries),
+            signals_open=sum(1 for s in self.signals if s.status == "open"),
+            signals_addressed=sum(1 for s in self.signals if s.status == "addressed"),
+            summary=summary,
+        )
+        self.snapshots.append(snap)
+        return snap
+
+    def compact_context(self, max_chars: int = 18000) -> str:
+        """Serialize structured blackboard state for cheap downstream reasoning."""
+        lines: list[str] = [f"# BLACKBOARD STATE: {self.title}"]
+        lines.append(f"Documents: {', '.join(d['name'] for d in self.documents)}")
+        lines.append("\n## Signals")
+        for s in self.signals:
+            lines.append(f"- [{s.id}] ({s.priority}, {s.status}) {s.content}")
+        lines.append("\n## Entries")
+        for e in self.entries:
+            src = ""
+            if e.source:
+                src = f" | src={e.source.document} §{e.source.section}"
+                if e.source.evidence:
+                    quote = e.source.evidence[:200].replace("\n", " ")
+                    src += f' "{quote}"'
+            links = ""
+            if e.supports:
+                links += f" | supports={','.join(e.supports)}"
+            if e.contradicts:
+                links += f" | contradicts={','.join(e.contradicts)}"
+            lines.append(
+                f"- [{e.id}] ({e.type}/{e.category}, sev={e.severity}, conf={e.confidence:.2f}){src}{links}: {e.content}"
+            )
+        text = "\n".join(lines)
+        return text[:max_chars]
+
+    def compute_totals(self) -> dict:
+        ingest_prompt = sum(m.prompt_tokens for m in self.metrics)
+        ingest_completion = sum(m.completion_tokens for m in self.metrics)
+        ingest_cost = sum(m.est_cost_usd for m in self.metrics)
+        ingest_latency = sum(m.latency_ms for m in self.metrics)
+
+        followup_stateful_tokens = sum(f.stateful_tokens for f in self.follow_ups)
+        followup_stateful_cost = sum(f.stateful_cost_usd for f in self.follow_ups)
+        followup_stateless_est = sum(f.stateless_est_tokens for f in self.follow_ups)
+
+        total_stateful_tokens = ingest_prompt + ingest_completion + followup_stateful_tokens
+        # Equivalent stateless cost if the initial analysis + every follow-up re-read the entire raw corpus
+        stateless_ingest_baseline = self.raw_corpus_tokens * 2  # extract + cross-check naive passes
+        total_stateless_tokens = stateless_ingest_baseline + followup_stateless_est
+
+        followup_savings_pct = (
+            round((1 - followup_stateful_tokens / followup_stateless_est) * 100, 1)
+            if followup_stateless_est > 0
+            else 0.0
+        )
+
+        # Counts by type
+        by_type: dict[str, int] = {}
+        for e in self.entries:
+            by_type[e.type] = by_type.get(e.type, 0) + 1
+
+        contradictions = sum(1 for e in self.entries if e.category in ("contradiction", "entity_mismatch"))
+        critical_high = sum(1 for e in self.entries if e.severity in ("critical", "high"))
+
+        return {
+            "ingest_prompt_tokens": ingest_prompt,
+            "ingest_completion_tokens": ingest_completion,
+            "ingest_total_tokens": ingest_prompt + ingest_completion,
+            "ingest_cost_usd": round(ingest_cost, 6),
+            "ingest_latency_ms": ingest_latency,
+            "followup_count": len(self.follow_ups),
+            "followup_stateful_tokens": followup_stateful_tokens,
+            "followup_stateless_tokens_est": followup_stateless_est,
+            "followup_savings_pct": followup_savings_pct,
+            "followup_stateful_cost_usd": round(followup_stateful_cost, 6),
+            "total_stateful_tokens": total_stateful_tokens,
+            "total_stateless_tokens_est": total_stateless_tokens,
+            "raw_corpus_tokens": self.raw_corpus_tokens,
+            "blackboard_entries": len(self.entries),
+            "entries_by_type": by_type,
+            "signals_total": len(self.signals),
+            "signals_addressed": sum(1 for s in self.signals if s.status == "addressed"),
+            "contradictions_found": contradictions,
+            "critical_high_findings": critical_high,
+        }
+
+
+class AnalyzeRequest(BaseModel):
+    title: str = Field(default="Contract Pack Analysis", max_length=160)
+    documents: list[DocumentInput] = Field(..., min_length=1, max_length=6)
+    focus: str = Field(default="Find hidden traps, obligations, dates, fees, and cross-document contradictions.", max_length=500)
+
+
+class FollowUpRequest(BaseModel):
+    session_id: str
+    question: str = Field(..., min_length=3, max_length=600)
+    run_stateless_comparison: bool = False
+
+
+class NegotiateRequest(BaseModel):
+    session_id: str
+    tone: Literal["collaborative", "firm", "concise"] = "collaborative"
+    sender_name: str = Field(default="Applicant / Signer", max_length=80)
