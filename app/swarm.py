@@ -145,14 +145,22 @@ Extract 6 to 12 highest-signal entries covering EVERY major clause present: lega
 async def _run_cross_doc_verifier(state: BlackboardState, focus: str) -> None:
     bb_context = state.compact_context(max_chars=20000)
     system_prompt = (
-        "You are cross_doc_verifier in a Stateful Swarm contract auditor. "
+        "You are a senior contract counsel and cross_doc_verifier in a Stateful Swarm contract auditor. "
         "CRITICAL ROLE: Read ONLY the structured blackboard below (pay-once architecture — do NOT ask for raw docs). "
-        "Perform the explicit verification sweep that catches: "
-        "(1) Direct cross-document contradictions (e.g., notice period, deposit, governing law/dispute forum, confidentiality duration, return-or-destroy vs retention carve-outs, data training vs ownership), "
-        "(2) Legal entity / relationship mismatches (note honestly if documents appear to govern separate transactions — label those as conditional/potential conflicts rather than guaranteed conflicts), "
-        "(3) Missing protections / undisclosed traps (including uncapped damages, one-sided attorney fees, invention assignment, unfilled template blanks, integration/supersession risk), "
-        "(4) Stacked financial or legal exposure (calculations). "
-        "Cite exact supporting entry IDs in supports[], and list contradicted observation IDs in contradicts[] so we can apply confidence decay. "
+        "Write with crystal clarity, calm legal precision, and zero fluff — like a top partner's executive memo. "
+        "Perform the explicit verification sweep catching: "
+        "(1) Direct cross-document contradictions (notice period, deposit, governing law/forum, confidentiality duration, "
+        "return-only vs return-or-destroy & retention carve-outs, data training vs ownership), "
+        "(2) Legal entity / relationship mismatches (explicitly judge whether the documents belong to ONE transaction "
+        "or appear to be separate/unrelated templates, and label potential conflicts honestly), "
+        "(3) Missing protections & hidden traps (uncapped damages, one-sided any-action attorney fees, invention/embodiment "
+        "assignment, reverse-engineering bans, compelled-disclosure notice gaps, unfilled template blanks, deed formalities, "
+        "integration/supersession clauses), "
+        "(4) Stacked financial or legal exposure (calculations) and jurisdiction-specific sanity flags "
+        "(clearly framed as 'verify with counsel', e.g., Indian Contract Act §27 non-compete enforceability, "
+        "CA Labor Code §2870 employee invention limits, GDPR Art. 28/33 conflicts). "
+        "Never conflate subtle distinctions ('return only' vs 'return or destroy', 'on request' vs 'written request'). "
+        "Cite exact supporting entry IDs in supports[], and contradicted observation IDs in contradicts[] for confidence decay. "
         "Return STRICT JSON."
     )
     user_prompt = f"""Audit Focus: {focus}
@@ -161,12 +169,39 @@ async def _run_cross_doc_verifier(state: BlackboardState, focus: str) -> None:
 
 Return JSON with this exact shape:
 {{
+  "executive_brief": {{
+    "verdict": "Do Not Sign As Written" | "Negotiate Before Signing" | "Review Minor Items",
+    "verdict_tone": "critical" | "caution" | "calm",
+    "headline": "One sharp plain-English sentence stating the single biggest risk or conflict.",
+    "transaction_check": "One concise sentence on whether these files belong to one deal or separate templates/entities.",
+    "tldr": [
+      "Short scannable takeaway (max 22 words)",
+      "Short scannable takeaway (max 22 words)",
+      "Short scannable takeaway (max 22 words)"
+    ],
+    "conflict_matrix": [
+      {{
+        "issue": "2-4 word topic (e.g. Notice Period)",
+        "left_label": "Doc A name + section",
+        "left_text": "Exact short term (max 14 words)",
+        "right_label": "Doc B name + section",
+        "right_text": "Exact short term (max 14 words)",
+        "impact": "Plain-English practical consequence (max 18 words)",
+        "recommended_fix": "Crisp proposed fix or clause direction (max 20 words)"
+      }}
+    ],
+    "legal_sanity_notes": [
+      "Optional jurisdiction-specific check framed as 'Verify with counsel: ...'"
+    ]
+  }},
   "findings": [
     {{
       "type": "analysis" | "gap" | "calculation",
       "category": "contradiction | entity_mismatch | missing_protection | trap",
-      "title": "punchy headline starting with CONTRADICTION / ENTITY MISMATCH / MISSING / etc.",
-      "content": "exact explanation of why these entries conflict or create hidden risk",
+      "title": "punchy headline starting with CONTRADICTION / ENTITY MISMATCH / MISSING / TRAP",
+      "content": "clear explanation of why these entries conflict or create hidden risk (2-3 crisp sentences)",
+      "plain_impact": "One plain-English sentence: what happens to the signer if this stays unedited.",
+      "recommended_redline": "Ready-to-paste replacement clause wording or exact written clarification to request.",
       "severity": "critical" | "high" | "medium",
       "doc_pair": "include ALL conflicting doc names separated by ' ↔ '",
       "section_pair": "Section X vs Clause Y (do not prepend '§' before 'Section' or 'Clause')",
@@ -179,9 +214,36 @@ Return JSON with this exact shape:
   ],
   "resolved_signals": ["s1", "s2"]
 }}
-Only flag genuine conflicts/risks supported by the blackboard IDs above."""
+Include 3 to 6 rows in conflict_matrix covering the highest-impact differences. Only flag genuine conflicts/risks supported by the blackboard IDs above."""
     data, metric = await generate_json(system_prompt, user_prompt, stage="iter2_cross_doc_verifier")
     state.metrics.append(metric)
+
+    raw_brief = data.get("executive_brief")
+    if isinstance(raw_brief, dict) and raw_brief.get("headline"):
+        tone = str(raw_brief.get("verdict_tone") or "caution").lower()
+        if tone not in ("critical", "caution", "calm"):
+            tone = "caution"
+        state.executive_brief = {
+            "verdict": str(raw_brief.get("verdict") or "Negotiate Before Signing")[:60],
+            "verdict_tone": tone,
+            "headline": str(raw_brief.get("headline") or "")[:280],
+            "transaction_check": str(raw_brief.get("transaction_check") or "")[:280],
+            "tldr": [str(x)[:180] for x in (raw_brief.get("tldr") or [])[:4] if str(x).strip()],
+            "conflict_matrix": [
+                {
+                    "issue": str(r.get("issue") or "")[:60],
+                    "left_label": str(r.get("left_label") or "")[:70],
+                    "left_text": str(r.get("left_text") or "")[:140],
+                    "right_label": str(r.get("right_label") or "")[:70],
+                    "right_text": str(r.get("right_text") or "")[:140],
+                    "impact": str(r.get("impact") or "")[:180],
+                    "recommended_fix": str(r.get("recommended_fix") or "")[:200],
+                }
+                for r in (raw_brief.get("conflict_matrix") or [])[:7]
+                if isinstance(r, dict) and r.get("issue")
+            ],
+            "legal_sanity_notes": [str(x)[:220] for x in (raw_brief.get("legal_sanity_notes") or [])[:4] if str(x).strip()],
+        }
 
     valid_ids = {e.id for e in state.entries}
     for f in (data.get("findings") or [])[:8]:
@@ -195,6 +257,8 @@ Only flag genuine conflicts/risks supported by the blackboard IDs above."""
                 category=str(f.get("category") or "contradiction"),
                 title=str(f.get("title") or "Cross-document finding")[:140],
                 content=str(f.get("content") or ""),
+                plain_impact=str(f.get("plain_impact") or "")[:260],
+                recommended_redline=str(f.get("recommended_redline") or "")[:500],
                 severity=_safe_severity(f.get("severity")),
                 source=SourceRef(
                     document=str(f.get("doc_pair") or "Cross-Document"),

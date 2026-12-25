@@ -140,6 +140,12 @@ def test_cold_start_session_rehydration() -> None:
 
 
 def test_all_sample_packs_build_valid_traces() -> None:
+    from app.models import fmt_section
+
+    assert fmt_section("Section 11") == "Section 11"
+    assert fmt_section("Clause 9") == "Clause 9"
+    assert fmt_section("3") == "§3"
+
     summaries = list_sample_summaries()
     assert len(summaries) == 3
     for s in summaries:
@@ -148,6 +154,8 @@ def test_all_sample_packs_build_valid_traces() -> None:
         assert len(state.snapshots) == 3
         assert state.summary["contradictions_found"] >= 1
         assert state.summary["signals_addressed"] == state.summary["signals_total"]
+        assert state.executive_brief is not None
+        assert len(state.executive_brief["conflict_matrix"]) >= 2
 
 
 def test_parse_uploaded_txt_and_reject_bad_ext() -> None:

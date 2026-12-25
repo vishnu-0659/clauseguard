@@ -1,323 +1,392 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ClauseGuard — Multi-Doc Contradiction Hunter on Stateful Swarms</title>
-  <meta name="description" content="Open-source contract trap & cross-document contradiction hunter built on Stateful Swarms. Reads contracts once into a provenance-tracked blackboard, verifies quotes deterministically, cuts follow-up tokens by 80%+, and drafts your pushback email." />
+  <title>ClauseGuard — Contract Review & Cross-Document Audit</title>
+  <meta name="description" content="Open-source contract trap & cross-document contradiction hunter built on Stateful Swarms. Reads contracts once into a provenance-tracked blackboard, verifies quotes deterministically, cuts follow-up tokens by ~74–82%, and drafts your pushback email." />
   <meta property="og:title" content="ClauseGuard — Catch Hidden Contract Traps Before You Sign" />
-  <meta property="og:description" content="Built on Stateful Swarms: cross-document contradiction detection, zero-LLM quote verification, ~80% fewer follow-up tokens, and 1-click negotiation emails." />
+  <meta property="og:description" content="Editorial multi-document contract review on Stateful Swarms: Executive Brief, side-by-side conflict matrix, zero-LLM quote verification, ~74–82% fewer follow-up tokens, and negotiation emails." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://clauseguard-dun-five.vercel.app" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="ClauseGuard — Multi-Doc Contradiction Hunter" />
   <meta name="twitter:description" content="Reads contract bundles once into a typed, provenance-tracked blackboard. MIT open-source." />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M16 5l9 4v6c0 6-4 10-9 12-5-2-9-6-9-12V9l9-4z' fill='none' stroke='white' stroke-width='2.4'/%3E%3Cpath d='M12 16l3 3 5-6' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23191715'/%3E%3Cpath d='M16 6l8 3.5v5.5c0 5.5-3.6 9.3-8 11-4.4-1.7-8-5.5-8-11V9.5L16 6z' fill='none' stroke='%23FAF8F4' stroke-width='2'/%3E%3Cpath d='M12.5 16l2.5 2.5 4.5-5' fill='none' stroke='%23FAF8F4' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
+
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+
   <script>
     tailwind.config = {
-      darkMode: 'class',
       theme: {
         extend: {
-          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+          fontFamily: {
+            serif: ['Newsreader', 'Georgia', 'serif'],
+            sans: ['DM Sans', 'system-ui', 'sans-serif'],
+            mono: ['IBM Plex Mono', 'ui-monospace', 'monospace'],
+          },
           colors: {
-            obsidian: '#09090d',
-            panel: '#111218',
-            card: '#161822',
-            borderx: '#252836',
+            paper: '#FAF8F4',
+            sheet: '#FFFFFF',
+            stonewash: '#F2EFE9',
+            rule: '#E4DFD6',
+            ink: '#1A1816',
+            inkmuted: '#5E5850',
+            inksoft: '#827B71',
+            crimson: '#9B2226',
+            crimsonbg: '#FBF2F2',
+            ochre: '#8C5B00',
+            ochrebg: '#FCF7EC',
+            forest: '#165C43',
+            forestbg: '#F0F7F4',
+            navy: '#1F2F4C',
           }
         }
       }
     }
   </script>
   <style>
-    body { background: radial-gradient(circle at 18% 0%, #1a1f3a 0%, #09090d 42%, #09090d 100%); color: #f3f4f6; min-height: 100vh; }
-    .glass { background: rgba(17, 18, 24, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.08); }
-    .card-glow-critical { border-color: rgba(244,63,94,0.45); box-shadow: 0 0 24px -10px rgba(244,63,94,0.35); }
-    .card-glow-high { border-color: rgba(245,158,11,0.40); }
-    .fade-in { animation: fadeIn 0.25s ease-out; }
-    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
-    ::-webkit-scrollbar { width: 7px; height: 7px; }
-    ::-webkit-scrollbar-track { background: #0d0e14; }
-    ::-webkit-scrollbar-thumb { background: #2c3144; border-radius: 99px; }
+    html { font-size: 16px; scroll-behavior: smooth; }
+    body {
+      background-color: #FAF8F4;
+      color: #1A1816;
+      font-family: 'DM Sans', system-ui, sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    .sheet-card {
+      background: #FFFFFF;
+      border: 1px solid #E4DFD6;
+      box-shadow: 0 1px 2px rgba(26, 24, 22, 0.03);
+    }
+    .prose-measure { max-width: 68ch; }
+    .fade-in { animation: fadeIn 0.28s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    .tab-underline {
+      border-bottom: 2px solid transparent;
+      padding-bottom: 0.75rem;
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+    .tab-underline.active {
+      color: #1A1816;
+      border-bottom-color: #1A1816;
+      font-weight: 600;
+    }
+    .tabular { font-variant-numeric: tabular-nums; }
   </style>
 </head>
-<body class="font-sans antialiased">
-  <!-- Top Navbar -->
-  <header class="sticky top-0 z-30 glass border-x-0 border-t-0">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-      <button onclick="resetToHome()" class="flex items-center gap-2.5 text-left group">
-        <span class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-rose-500 flex items-center justify-center shadow-lg">
-          <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V7l7-4z"/>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Calm Editorial Masthead -->
+  <header class="sticky top-0 z-30 bg-paper/95 backdrop-blur-sm border-b border-rule">
+    <div class="max-w-6xl mx-auto px-6 sm:px-8 h-16 flex items-center justify-between gap-4">
+      <button onclick="resetToHome()" class="flex items-center gap-3 text-left group">
+        <span class="w-8 h-8 rounded-md bg-ink flex items-center justify-center shrink-0">
+          <svg class="w-4 h-4 text-paper" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 3.5v5c0 4.8-3.1 8.4-7 10-3.9-1.6-7-5.2-7-10v-5L12 3z"/>
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4"/>
           </svg>
         </span>
-        <div>
-          <div class="font-bold tracking-tight text-sm sm:text-base leading-none">ClauseGuard</div>
-          <div class="text-[10px] text-slate-400 tracking-wide">Built on Stateful Swarms</div>
+        <div class="flex items-baseline gap-2.5">
+          <span class="font-serif text-xl font-medium tracking-tight text-ink">ClauseGuard</span>
+          <span class="hidden sm:inline text-xs text-inksoft tracking-wide">Stateful Swarms</span>
         </div>
       </button>
-      <div class="flex items-center gap-2 sm:gap-3">
-        <span id="modePill" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border border-slate-700 bg-slate-900/70 text-slate-300">
-          <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> Checking mode…
+
+      <nav class="flex items-center gap-4">
+        <span id="modePill" class="hidden sm:inline-flex items-center gap-1.5 text-xs text-inkmuted font-mono">
+          <span class="w-1.5 h-1.5 rounded-full bg-inksoft"></span> checking…
         </span>
-        <a href="https://github.com/dl1683/irys-stateful-swarms" target="_blank" rel="noopener"
-           class="text-xs text-slate-400 hover:text-white transition px-2.5 py-1.5 rounded-lg hover:bg-white/5">
-          irys-stateful-swarms ↗
+        <a href="https://github.com/vishnu-0659/clauseguard" target="_blank" rel="noopener"
+           class="text-xs font-medium text-inkmuted hover:text-ink transition">
+          GitHub ↗
         </a>
-        <button id="exportBtnWrap" onclick="toggleExportMenu()" class="hidden text-xs font-medium bg-white/10 hover:bg-white/15 border border-white/10 px-3 py-1.5 rounded-lg transition">
-          Export ▾
-        </button>
-      </div>
-    </div>
-    <!-- Export Dropdown -->
-    <div id="exportMenu" class="hidden max-w-7xl mx-auto px-4 sm:px-6 relative">
-      <div class="absolute right-4 sm:right-6 top-1 w-52 glass rounded-xl p-1.5 shadow-2xl border border-white/10 z-40">
-        <button type="button" onclick="downloadJson()" class="w-full text-left px-3 py-2 rounded-lg text-xs hover:bg-white/10 text-slate-200">⬇ Blackboard JSON (audit state)</button>
-        <button type="button" onclick="downloadMarkdown()" class="w-full text-left px-3 py-2 rounded-lg text-xs hover:bg-white/10 text-slate-200">⬇ Full Audit Report (.md)</button>
-      </div>
+        <div class="relative">
+          <button id="exportBtnWrap" onclick="toggleExportMenu()" class="hidden text-xs font-medium text-ink border border-rule bg-sheet hover:bg-stonewash px-3.5 py-2 rounded-lg transition">
+            Export Report ▾
+          </button>
+          <div id="exportMenu" class="hidden absolute right-0 top-11 w-56 sheet-card rounded-xl p-1.5 shadow-lg z-40">
+            <button type="button" onclick="downloadMarkdown()" class="w-full text-left px-3.5 py-2.5 rounded-lg text-sm hover:bg-stonewash text-ink transition">Audit Report (.md)</button>
+            <button type="button" onclick="downloadJson()" class="w-full text-left px-3.5 py-2.5 rounded-lg text-sm hover:bg-stonewash text-ink transition">Blackboard State (.json)</button>
+          </div>
+        </div>
+      </nav>
     </div>
   </header>
 
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
-    <!-- Error Toast -->
-    <div id="errorBanner" class="hidden mb-6 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 flex items-start justify-between gap-3">
-      <span id="errorText"></span>
-      <button onclick="hideError()" class="text-rose-300 hover:text-white text-xs font-semibold">✕</button>
+  <main class="flex-1 max-w-6xl w-full mx-auto px-6 sm:px-8 py-12 sm:py-16">
+    <!-- Error Notice -->
+    <div id="errorBanner" class="hidden mb-10 rounded-xl border border-crimson/25 bg-crimsonbg px-5 py-4 text-sm text-crimson flex items-start justify-between gap-4">
+      <span id="errorText" class="leading-relaxed"></span>
+      <button onclick="hideError()" class="text-crimson hover:opacity-70 text-xs font-semibold shrink-0">Dismiss</button>
     </div>
 
     <!-- LANDING VIEW -->
-    <section id="landingView" class="fade-in">
-      <div class="max-w-3xl mx-auto text-center mb-10">
-        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-indigo-500/10 border border-indigo-400/25 text-indigo-300 mb-4">
-          <span>Pay-Once Blackboard Architecture</span>
-          <span class="text-indigo-500">•</span>
-          <span>Zero Re-Reads</span>
-        </div>
-        <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
-          Catch hidden traps <span class="bg-gradient-to-r from-indigo-400 via-fuchsia-400 to-rose-400 bg-clip-text text-transparent">across contracts</span> before you sign.
+    <section id="landingView" class="fade-in space-y-16">
+      <div class="max-w-3xl space-y-6">
+        <p class="font-mono text-xs uppercase tracking-[0.14em] text-inksoft">Multi-Document Contract Audit · MIT Open Source</p>
+        <h1 class="font-serif text-4xl sm:text-[3.4rem] font-normal tracking-[-0.02em] leading-[1.12] text-ink">
+          Read the fine print across <em>every</em> document, before you sign.
         </h1>
-        <p class="mt-4 text-sm sm:text-base text-slate-400 leading-relaxed">
-          Stateless AI chatbots re-read every PDF on every question and miss cross-document contradictions.
-          <strong class="text-slate-200">ClauseGuard</strong> runs a 4-iteration <strong class="text-slate-200">Stateful Swarm</strong> that builds a typed, provenance-tracked blackboard once — exposing conflicting clauses, applying confidence decay, cutting follow-up tokens, and drafting your pushback email.
+        <p class="text-base sm:text-[1.08rem] text-inkmuted leading-[1.75] prose-measure">
+          Most people don't sign a single PDF — they sign an offer letter, an NDA, and a handbook whose clauses quietly disagree. ClauseGuard reads your bundle once into a shared, verifiable blackboard, surfaces every contradiction side-by-side, checks every quote against the source text, and drafts the exact email to send back.
         </p>
       </div>
 
       <!-- Sample Packs -->
-      <div class="mb-10">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="text-xs font-semibold uppercase tracking-widest text-slate-400">One-Click Multi-Doc Sample Packs</h2>
-          <span class="text-xs text-slate-500">Instant contradiction hunt — no signup</span>
+      <div class="space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 border-b border-rule pb-3">
+          <h2 class="font-mono text-xs uppercase tracking-[0.12em] text-inksoft">Explore a sample bundle</h2>
+          <span class="text-xs text-inksoft">No upload required · instant live audit</span>
         </div>
-        <div id="samplesGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div class="glass rounded-2xl p-5 animate-pulse h-40"></div>
-          <div class="glass rounded-2xl p-5 animate-pulse h-40"></div>
-          <div class="glass rounded-2xl p-5 animate-pulse h-40"></div>
+        <div id="samplesGrid" class="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div class="sheet-card rounded-2xl p-7 animate-pulse h-56"></div>
+          <div class="sheet-card rounded-2xl p-7 animate-pulse h-56"></div>
+          <div class="sheet-card rounded-2xl p-7 animate-pulse h-56"></div>
         </div>
       </div>
 
       <!-- Upload Custom Docs -->
-      <div class="glass rounded-2xl p-6 max-w-4xl mx-auto">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-          <div>
-            <h2 class="text-sm font-semibold text-white">Or Audit Your Own Documents</h2>
-            <p class="text-xs text-slate-400">Upload 1–6 PDF, TXT, or MD files (e.g., Offer Letter + NDA + Handbook). Requires <code class="text-indigo-300 font-mono">GEMINI_API_KEY</code> or <code class="text-indigo-300 font-mono">GROQ_API_KEY</code>.</p>
+      <div class="sheet-card rounded-2xl p-8 sm:p-10 space-y-7">
+        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div class="space-y-1.5">
+            <h2 class="font-serif text-2xl font-medium text-ink">Audit your own documents</h2>
+            <p class="text-sm text-inkmuted leading-relaxed">Attach 1 to 6 related PDF, TXT, or Markdown files (up to 4 MB total).</p>
           </div>
-          <span id="uploadKeyBadge" class="text-[11px] font-medium px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700 self-start">Checking key…</span>
+          <span id="uploadKeyBadge" class="text-xs font-mono px-3 py-1 rounded-full bg-stonewash text-inkmuted border border-rule self-start">checking…</span>
         </div>
-        <form id="uploadForm" onsubmit="handleUpload(event)" class="space-y-4">
-          <div class="grid sm:grid-cols-2 gap-3">
-            <input id="uploadTitle" type="text" placeholder="Pack title (e.g. Acme Offer + NDA)" class="w-full rounded-xl bg-black/40 border border-white/10 px-3.5 py-2.5 text-sm focus:outline-none focus:border-indigo-400" />
-            <input id="uploadFocus" type="text" placeholder="Focus (optional: notice, IP, deposit, auto-renewal…)" class="w-full rounded-xl bg-black/40 border border-white/10 px-3.5 py-2.5 text-sm focus:outline-none focus:border-indigo-400" />
+
+        <form id="uploadForm" onsubmit="handleUpload(event)" class="space-y-6">
+          <div class="grid sm:grid-cols-2 gap-5">
+            <div class="space-y-2">
+              <label for="uploadTitle" class="block text-xs font-medium text-inkmuted tracking-wide">Bundle Title</label>
+              <input id="uploadTitle" type="text" placeholder="e.g. Acme Offer Letter + NDA"
+                class="w-full rounded-lg bg-paper border border-rule px-4 py-3 text-sm text-ink placeholder:text-inksoft/70 focus:outline-none focus:border-ink transition" />
+            </div>
+            <div class="space-y-2">
+              <label for="uploadFocus" class="block text-xs font-medium text-inkmuted tracking-wide">Specific Focus <span class="text-inksoft font-normal">(optional)</span></label>
+              <input id="uploadFocus" type="text" placeholder="Notice period, IP, deposit, renewal…"
+                class="w-full rounded-lg bg-paper border border-rule px-4 py-3 text-sm text-ink placeholder:text-inksoft/70 focus:outline-none focus:border-ink transition" />
+            </div>
           </div>
-          <label class="block border-2 border-dashed border-white/15 hover:border-indigo-400/60 transition rounded-xl p-6 text-center cursor-pointer bg-black/20">
+
+          <label class="block border border-dashed border-inksoft/45 hover:border-ink hover:bg-stonewash/60 transition rounded-xl py-10 px-6 text-center cursor-pointer bg-paper/60">
             <input id="fileInput" type="file" multiple accept=".pdf,.txt,.md" class="hidden" onchange="updateFileList()" />
-            <div class="text-sm text-slate-300 font-medium">Drop or click to attach up to 6 contracts (PDF / TXT / MD · max 4 MB total)</div>
-            <div id="selectedFiles" class="mt-2 text-xs text-indigo-300">No files selected yet</div>
+            <p class="text-sm font-medium text-ink">Choose files or drop PDFs here</p>
+            <p id="selectedFiles" class="mt-2 text-xs text-inksoft font-mono">No files selected yet</p>
           </label>
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <span class="text-[11px] text-slate-500">🔒 Privacy: Uploaded files are processed in memory only — never saved to disk or a database.</span>
-            <button type="submit" id="uploadSubmitBtn" class="px-5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 transition shadow-lg shadow-indigo-900/40 whitespace-nowrap">
-              Run Stateful Swarm Audit →
+
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
+            <p class="text-xs text-inksoft">Files are processed strictly in memory — never saved to disk or a database.</p>
+            <button type="submit" id="uploadSubmitBtn"
+              class="px-6 py-3 rounded-lg text-sm font-semibold bg-ink text-paper hover:bg-ink/85 disabled:opacity-40 transition shrink-0">
+              Run Audit →
             </button>
           </div>
         </form>
       </div>
+
+      <!-- Quiet 3-Step Method -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-8 pt-6 border-t border-rule">
+        <div class="space-y-2.5">
+          <p class="font-mono text-xs text-inksoft">01 · Read Once</p>
+          <h3 class="font-serif text-xl text-ink">Parallel extraction</h3>
+          <p class="text-sm text-inkmuted leading-relaxed">A planner drafts verification questions before reading. Separate workers extract clauses, entities, and deadlines once into a shared blackboard.</p>
+        </div>
+        <div class="space-y-2.5">
+          <p class="font-mono text-xs text-inksoft">02 · Cross-Check</p>
+          <h3 class="font-serif text-xl text-ink">Verified contradictions</h3>
+          <p class="text-sm text-inkmuted leading-relaxed">A skeptical reviewer reconciles facts across files, decays confidence on conflicted clauses, and checks every quote against the source text without extra LLM calls.</p>
+        </div>
+        <div class="space-y-2.5">
+          <p class="font-mono text-xs text-inksoft">03 · Act Cheaply</p>
+          <h3 class="font-serif text-xl text-ink">Brief, Q&amp;A &amp; pushback</h3>
+          <p class="text-sm text-inkmuted leading-relaxed">Get a side-by-side conflict table, ask follow-ups at ~74–82% fewer tokens via subgraph retrieval, and copy a cited negotiation email.</p>
+        </div>
+      </div>
     </section>
 
     <!-- LOADING VIEW -->
-    <section id="loadingView" class="hidden max-w-xl mx-auto py-16 text-center fade-in">
-      <div class="w-12 h-12 mx-auto mb-5 rounded-full border-2 border-indigo-400/30 border-t-indigo-400 animate-spin"></div>
-      <h2 id="loadingTitle" class="text-lg font-bold">Running Stateful Swarm…</h2>
-      <p id="loadingSub" class="text-sm text-slate-400 mt-1">Iter 0: seed_planner generating verification signals…</p>
-      <div class="mt-6 space-y-2 text-left max-w-sm mx-auto text-xs text-slate-400 font-mono">
-        <div id="step0" class="flex items-center gap-2 text-indigo-300"><span>◉</span> Iter 0 — seed_planner (strategy + signals)</div>
-        <div id="step1" class="flex items-center gap-2 opacity-50"><span>○</span> Iter 1 — parallel doc_extractors (read once)</div>
-        <div id="step2" class="flex items-center gap-2 opacity-50"><span>○</span> Iter 2 — cross_doc_verifier (contradictions + decay)</div>
+    <section id="loadingView" class="hidden max-w-lg mx-auto py-24 space-y-8 fade-in">
+      <div class="space-y-3 text-center">
+        <div class="w-9 h-9 mx-auto rounded-full border-2 border-rule border-t-ink animate-spin"></div>
+        <h2 id="loadingTitle" class="font-serif text-2xl text-ink">Reviewing your documents…</h2>
+        <p id="loadingSub" class="text-sm text-inkmuted">Drafting verification questions before reading full text.</p>
+      </div>
+      <div class="sheet-card rounded-2xl p-6 space-y-3.5 text-sm font-mono">
+        <div id="step0" class="flex items-center gap-3 text-ink"><span>●</span> Iter 0 · Planning verification signals</div>
+        <div id="step1" class="flex items-center gap-3 text-inksoft"><span>○</span> Iter 1 · Extracting clauses once per file</div>
+        <div id="step2" class="flex items-center gap-3 text-inksoft"><span>○</span> Iter 2 · Cross-checking conflicts &amp; writing brief</div>
       </div>
     </section>
 
     <!-- RESULTS WORKSPACE -->
-    <section id="resultsView" class="hidden fade-in space-y-6">
-      <!-- Top Session Header -->
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div class="flex flex-wrap items-center gap-2 mb-1.5">
-            <button onclick="resetToHome()" class="text-xs text-slate-400 hover:text-white">← All Packs</button>
-            <span class="text-slate-600">/</span>
-            <span id="sessionModeBadge" class="text-[11px] font-medium px-2 py-0.5 rounded-full border"></span>
-            <span id="providerText" class="text-[11px] text-slate-500 font-mono"></span>
+    <section id="resultsView" class="hidden fade-in space-y-10">
+      <!-- Report Header -->
+      <div class="space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div class="flex flex-wrap items-center gap-3 text-xs">
+            <button onclick="resetToHome()" class="text-inkmuted hover:text-ink transition">← All Bundles</button>
+            <span class="text-rule">|</span>
+            <span id="sessionModeBadge" class="font-mono text-[11px] uppercase tracking-wider px-2.5 py-0.5 rounded-full border"></span>
+            <span id="providerText" class="font-mono text-[11px] text-inksoft"></span>
           </div>
-          <h1 id="sessionTitle" class="text-2xl sm:text-3xl font-extrabold tracking-tight"></h1>
-          <div id="docChips" class="mt-2 flex flex-wrap gap-1.5"></div>
+          <div class="flex items-center gap-3">
+            <button id="rerunFreshBtn" onclick="rerunFreshSample()" class="hidden text-xs font-medium text-inkmuted hover:text-ink border border-rule bg-sheet px-3.5 py-2 rounded-lg transition">
+              ↻ Re-run Fresh
+            </button>
+            <button onclick="switchTab('negotiate')" class="px-4 py-2 rounded-lg text-xs font-semibold bg-ink text-paper hover:bg-ink/85 transition">
+              Draft Pushback Email
+            </button>
+          </div>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <button id="rerunFreshBtn" onclick="rerunFreshSample()" class="hidden px-3 py-2 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/15 border border-white/10 transition">
-            ↻ Re-run Fresh
-          </button>
-          <button onclick="openNegotiateTab()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-gradient-to-r from-rose-500 to-amber-500 hover:brightness-110 transition shadow-lg">
-            Draft Pushback Email
-          </button>
-        </div>
+
+        <h1 id="sessionTitle" class="font-serif text-3xl sm:text-[2.6rem] font-normal tracking-[-0.02em] leading-tight text-ink"></h1>
+        <div id="docChips" class="flex flex-wrap gap-2"></div>
       </div>
 
-      <!-- KPI / Proof Metrics Row -->
-      <div id="kpiRow" class="grid grid-cols-2 lg:grid-cols-5 gap-3"></div>
+      <!-- Quiet Editorial Metrics Strip -->
+      <div id="kpiRow" class="grid grid-cols-2 sm:grid-cols-5 border-y border-rule divide-y sm:divide-y-0 sm:divide-x divide-rule bg-sheet/60"></div>
 
-      <!-- Iteration Timeline -->
-      <div class="glass rounded-2xl p-4">
-        <div class="text-[11px] font-semibold uppercase tracking-widest text-slate-400 mb-3">Swarm Evolution Trace</div>
-        <div id="timelineRow" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+      <!-- Editorial Underline Tabs -->
+      <div class="border-b border-rule flex gap-7 overflow-x-auto text-sm text-inkmuted">
+        <button data-tab="brief" onclick="switchTab('brief')" class="tab-underline active whitespace-nowrap">Executive Brief</button>
+        <button data-tab="blackboard" onclick="switchTab('blackboard')" class="tab-underline whitespace-nowrap">All Findings</button>
+        <button data-tab="proof" onclick="switchTab('proof')" class="tab-underline whitespace-nowrap">Ask &amp; Token Proof</button>
+        <button data-tab="negotiate" onclick="switchTab('negotiate')" class="tab-underline whitespace-nowrap">Pushback Email</button>
+        <button data-tab="signals" onclick="switchTab('signals')" class="tab-underline whitespace-nowrap">Sources &amp; Log</button>
       </div>
 
-      <!-- Navigation Tabs -->
-      <div class="flex flex-wrap items-center gap-2 border-b border-white/10 pb-2">
-        <button data-tab="blackboard" onclick="switchTab('blackboard')" class="tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white/10 text-white">
-          Blackboard & Contradictions
-        </button>
-        <button data-tab="proof" onclick="switchTab('proof')" class="tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white">
-          Pay-Once Q&A & Proof Meter
-        </button>
-        <button data-tab="negotiate" onclick="switchTab('negotiate')" class="tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white">
-          Negotiation Email
-        </button>
-        <button data-tab="signals" onclick="switchTab('signals')" class="tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white">
-          Signals & Docs
-        </button>
+      <!-- TAB 1: EXECUTIVE BRIEF (Above-the-fold clarity!) -->
+      <div id="tab-brief" class="tab-panel space-y-10 fade-in">
+        <div id="briefContainer" class="space-y-10"></div>
       </div>
 
-      <!-- TAB 1: BLACKBOARD -->
-      <div id="tab-blackboard" class="tab-panel grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div class="lg:col-span-8 space-y-4">
+      <!-- TAB 2: ALL FINDINGS & PROVENANCE DRAWER -->
+      <div id="tab-blackboard" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div class="lg:col-span-7 space-y-6">
           <div class="flex flex-wrap items-center gap-2">
-            <button onclick="setFilter('all')" data-filter="all" class="flt-btn text-xs px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/40">All</button>
-            <button onclick="setFilter('contradictions')" data-filter="contradictions" class="flt-btn text-xs px-3 py-1 rounded-full bg-white/5 text-slate-300 border border-white/10">Contradictions & Traps</button>
-            <button onclick="setFilter('observations')" data-filter="observations" class="flt-btn text-xs px-3 py-1 rounded-full bg-white/5 text-slate-300 border border-white/10">Observations (Iter 1)</button>
-            <button onclick="setFilter('gaps')" data-filter="gaps" class="flt-btn text-xs px-3 py-1 rounded-full bg-white/5 text-slate-300 border border-white/10">Gaps & Calcs</button>
+            <button onclick="setFilter('all')" data-filter="all" class="flt-btn text-xs font-medium px-3.5 py-1.5 rounded-full bg-ink text-paper">All</button>
+            <button onclick="setFilter('contradictions')" data-filter="contradictions" class="flt-btn text-xs font-medium px-3.5 py-1.5 rounded-full bg-sheet border border-rule text-inkmuted hover:text-ink">Conflicts &amp; Traps</button>
+            <button onclick="setFilter('observations')" data-filter="observations" class="flt-btn text-xs font-medium px-3.5 py-1.5 rounded-full bg-sheet border border-rule text-inkmuted hover:text-ink">Extracted Clauses</button>
+            <button onclick="setFilter('gaps')" data-filter="gaps" class="flt-btn text-xs font-medium px-3.5 py-1.5 rounded-full bg-sheet border border-rule text-inkmuted hover:text-ink">Gaps &amp; Exposure</button>
           </div>
-          <div id="entriesList" class="space-y-3"></div>
+          <div id="entriesList" class="space-y-4"></div>
         </div>
 
-        <!-- Provenance Inspector Drawer -->
-        <aside class="lg:col-span-4">
-          <div class="glass rounded-2xl p-5 sticky top-20">
-            <div class="text-[11px] font-semibold uppercase tracking-widest text-indigo-300 mb-3">Provenance Inspector</div>
-            <div id="provenancePanel" class="text-sm text-slate-400">
-              Click any blackboard entry to inspect its verbatim source quote, worker provenance, confidence decay, and causal link graph (<code class="text-xs font-mono">supports</code> / <code class="text-xs font-mono">contradicts</code>).
+        <aside class="lg:col-span-5">
+          <div class="sheet-card rounded-2xl p-7 sticky top-24 space-y-5">
+            <p class="font-mono text-[11px] uppercase tracking-[0.12em] text-inksoft border-b border-rule pb-3">Clause Proof &amp; Redline</p>
+            <div id="provenancePanel" class="text-sm text-inkmuted leading-relaxed">
+              Select any finding on the left to inspect its verbatim source quote, confidence score, linked entries, and suggested replacement wording.
             </div>
           </div>
         </aside>
       </div>
 
-      <!-- TAB 2: PAY-ONCE Q&A + PROOF METER -->
-      <div id="tab-proof" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div class="lg:col-span-7 space-y-4">
-          <div class="glass rounded-2xl p-5 space-y-3">
-            <h3 class="text-sm font-bold">Ask the Persistent Blackboard (No Raw Doc Re-Read)</h3>
-            <div id="suggestedChips" class="flex flex-wrap gap-1.5"></div>
-            <form onsubmit="handleFollowUp(event)" class="space-y-3">
-              <textarea id="followupInput" rows="2" placeholder="Ask anything about these contracts…" class="w-full rounded-xl bg-black/40 border border-white/10 px-3.5 py-2.5 text-sm focus:outline-none focus:border-indigo-400"></textarea>
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <label class="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
-                  <input id="compareStatelessChk" type="checkbox" class="rounded bg-slate-900 border-slate-600" />
-                  Also run live Stateless Re-Read baseline (uses 2nd API call)
+      <!-- TAB 3: ASK & TOKEN PROOF -->
+      <div id="tab-proof" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div class="lg:col-span-7 space-y-6">
+          <div class="sheet-card rounded-2xl p-7 space-y-5">
+            <div class="space-y-1">
+              <h3 class="font-serif text-xl font-medium text-ink">Ask a follow-up question</h3>
+              <p class="text-sm text-inkmuted">Queries only the relevant blackboard entries — no full PDF re-read.</p>
+            </div>
+            <div id="suggestedChips" class="flex flex-wrap gap-2"></div>
+            <form onsubmit="handleFollowUp(event)" class="space-y-4">
+              <textarea id="followupInput" rows="3" placeholder="Ask about notice, liability, governing law, exit penalties…"
+                class="w-full rounded-xl bg-paper border border-rule px-4 py-3 text-[15px] text-ink placeholder:text-inksoft/70 leading-relaxed focus:outline-none focus:border-ink transition"></textarea>
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <label class="flex items-center gap-2 text-xs text-inkmuted cursor-pointer">
+                  <input id="compareStatelessChk" type="checkbox" class="rounded border-rule accent-ink" />
+                  Run live Stateless baseline alongside (extra API call)
                 </label>
-                <button type="submit" id="followupBtn" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 transition">
-                  Query Blackboard →
+                <button type="submit" id="followupBtn" class="px-5 py-2.5 rounded-lg text-sm font-semibold bg-ink text-paper hover:bg-ink/85 transition shrink-0">
+                  Ask Blackboard →
                 </button>
               </div>
             </form>
           </div>
-          <div id="followupHistory" class="space-y-3"></div>
+          <div id="followupHistory" class="space-y-5"></div>
         </div>
 
-        <aside class="lg:col-span-5 space-y-4">
-          <div class="glass rounded-2xl p-5">
-            <div class="text-[11px] font-semibold uppercase tracking-widest text-emerald-300 mb-3">Stateful vs. Stateless Token Meter</div>
-            <div id="proofMeterPanel" class="space-y-4 text-sm"></div>
+        <aside class="lg:col-span-5 space-y-6">
+          <div class="sheet-card rounded-2xl p-7 space-y-5">
+            <p class="font-mono text-[11px] uppercase tracking-[0.12em] text-forest border-b border-rule pb-3">Token Efficiency Proof</p>
+            <div id="proofMeterPanel" class="space-y-5 text-sm"></div>
           </div>
-          <div class="glass rounded-2xl p-5">
-            <div class="text-[11px] font-semibold uppercase tracking-widest text-slate-400 mb-2">Per-Stage API Call Log</div>
-            <div id="metricsTable" class="text-xs font-mono space-y-1.5 max-h-64 overflow-y-auto"></div>
+          <div class="sheet-card rounded-2xl p-7 space-y-4">
+            <p class="font-mono text-[11px] uppercase tracking-[0.12em] text-inksoft border-b border-rule pb-3">Swarm Call Log</p>
+            <div id="metricsTable" class="text-xs font-mono space-y-2 max-h-72 overflow-y-auto tabular"></div>
           </div>
         </aside>
       </div>
 
-      <!-- TAB 3: NEGOTIATION EMAIL -->
-      <div id="tab-negotiate" class="tab-panel hidden max-w-4xl space-y-4">
-        <div class="glass rounded-2xl p-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div class="grid sm:grid-cols-2 gap-3 flex-1">
-            <div>
-              <label class="block text-[11px] text-slate-400 mb-1">Tone</label>
-              <select id="negTone" class="w-full rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-sm">
-                <option value="collaborative">Collaborative (polite, effective)</option>
-                <option value="firm">Firm (direct redlines)</option>
-                <option value="concise">Concise (short bullet list)</option>
+      <!-- TAB 4: PUSHBACK EMAIL -->
+      <div id="tab-negotiate" class="tab-panel hidden max-w-3xl space-y-6">
+        <div class="sheet-card rounded-2xl p-7 flex flex-col sm:flex-row sm:items-end justify-between gap-5">
+          <div class="grid sm:grid-cols-2 gap-4 flex-1">
+            <div class="space-y-1.5">
+              <label for="negTone" class="block text-xs font-medium text-inkmuted">Tone</label>
+              <select id="negTone" class="w-full rounded-lg bg-paper border border-rule px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-ink">
+                <option value="collaborative">Collaborative</option>
+                <option value="firm">Firm &amp; Direct</option>
+                <option value="concise">Concise Bullets</option>
               </select>
             </div>
-            <div>
-              <label class="block text-[11px] text-slate-400 mb-1">Your name</label>
-              <input id="negName" type="text" value="Applicant / Signer" class="w-full rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-sm" />
+            <div class="space-y-1.5">
+              <label for="negName" class="block text-xs font-medium text-inkmuted">Sign-off Name</label>
+              <input id="negName" type="text" value="Applicant / Signer" class="w-full rounded-lg bg-paper border border-rule px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-ink" />
             </div>
           </div>
-          <button onclick="generateEmail()" id="negBtn" class="px-5 py-2.5 rounded-xl text-sm font-semibold bg-gradient-to-r from-rose-500 to-amber-500 hover:brightness-110 transition">
-            Generate Draft
+          <button onclick="generateEmail()" id="negBtn" class="px-5 py-2.5 rounded-lg text-sm font-semibold bg-ink text-paper hover:bg-ink/85 transition whitespace-nowrap shrink-0">
+            Regenerate Draft
           </button>
         </div>
-        <div id="emailOutput" class="glass rounded-2xl p-6 hidden space-y-3">
-          <div class="flex items-center justify-between gap-3">
-            <div>
-              <div class="text-[11px] uppercase tracking-widest text-slate-400">Subject</div>
-              <div id="emailSubject" class="text-base font-bold text-white mt-0.5"></div>
+
+        <div id="emailOutput" class="sheet-card rounded-2xl p-8 sm:p-10 hidden space-y-6">
+          <div class="flex items-start justify-between gap-4 border-b border-rule pb-5">
+            <div class="space-y-1">
+              <p class="font-mono text-[11px] uppercase tracking-[0.12em] text-inksoft">Subject</p>
+              <h3 id="emailSubject" class="font-serif text-2xl font-medium text-ink leading-snug"></h3>
             </div>
-            <button onclick="copyEmail()" id="copyEmailBtn" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/10 hover:bg-white/20 transition whitespace-nowrap shrink-0">Copy Email</button>
+            <button onclick="copyEmail()" id="copyEmailBtn" class="px-4 py-2 rounded-lg text-xs font-semibold border border-rule bg-paper hover:bg-stonewash text-ink transition whitespace-nowrap shrink-0">
+              Copy Email
+            </button>
           </div>
-          <pre id="emailBody" class="whitespace-pre-wrap font-sans text-sm text-slate-200 leading-relaxed bg-black/30 rounded-xl p-4 border border-white/10"></pre>
-          <div id="emailMeta" class="text-xs text-slate-400"></div>
+          <div id="emailBody" class="whitespace-pre-wrap text-[15px] text-ink leading-[1.8] prose-measure"></div>
+          <p id="emailMeta" class="text-xs font-mono text-inksoft pt-4 border-t border-rule"></p>
         </div>
       </div>
 
-      <!-- TAB 4: SIGNALS & RAW DOCS -->
-      <div id="tab-signals" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div class="lg:col-span-5 glass rounded-2xl p-5">
-          <h3 class="text-sm font-bold mb-3">Iter 0 Verification Signals</h3>
-          <div id="signalsList" class="space-y-2.5"></div>
+      <!-- TAB 5: SOURCES & TRACE -->
+      <div id="tab-signals" class="tab-panel hidden space-y-8">
+        <div class="sheet-card rounded-2xl p-7 space-y-4">
+          <h3 class="font-serif text-xl font-medium text-ink">Swarm Evolution Trace</h3>
+          <div id="timelineRow" class="grid grid-cols-1 md:grid-cols-3 gap-5"></div>
         </div>
-        <div class="lg:col-span-7 glass rounded-2xl p-5">
-          <h3 class="text-sm font-bold mb-3">Source Documents</h3>
-          <div id="docsPreviewList" class="space-y-3"></div>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div class="lg:col-span-5 sheet-card rounded-2xl p-7 space-y-4">
+            <h3 class="font-serif text-xl font-medium text-ink">Verification Signals</h3>
+            <div id="signalsList" class="space-y-3"></div>
+          </div>
+          <div class="lg:col-span-7 sheet-card rounded-2xl p-7 space-y-4">
+            <h3 class="font-serif text-xl font-medium text-ink">Source Documents</h3>
+            <div id="docsPreviewList" class="space-y-3"></div>
+          </div>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="max-w-7xl mx-auto px-4 sm:px-6 py-8 mt-8 border-t border-white/5 text-center text-xs text-slate-500">
-    ClauseGuard (MIT License) — Built for <strong class="text-slate-400">IRYS Presents Prove & Build</strong> on the
-    <a href="https://github.com/dl1683/irys-stateful-swarms" target="_blank" rel="noopener" class="text-indigo-400 hover:underline">Stateful Swarms</a>
-    typed blackboard pattern. <em>Informational audit only, not legal advice.</em>
+  <footer class="border-t border-rule py-8 px-6 sm:px-8 mt-8">
+    <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-inksoft">
+      <span>ClauseGuard (MIT) · Built on <a href="https://github.com/dl1683/irys-stateful-swarms" target="_blank" rel="noopener" class="underline hover:text-ink">Stateful Swarms</a></span>
+      <span>Informational audit only — not legal advice.</span>
+    </div>
   </footer>
 
   <script>
@@ -330,13 +399,20 @@
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const fmt = (n) => Number(n || 0).toLocaleString();
+    const fmtSec = (sec) => {
+      const s = String(sec || '').trim();
+      if (!s) return '';
+      const low = s.toLowerCase();
+      if (s.startsWith('§') || /^(section|clause|page|entire|header|annex|article|recital|part|targeted)/.test(low)) return s;
+      return `§${s}`;
+    };
     const renderRich = (s) => esc(s)
-      .replace(/`([^`]+)`/g, '<code class="font-mono text-[11px] px-1 py-0.5 rounded bg-white/10 text-indigo-200">$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong class="text-white font-semibold">$1</strong>')
-      .replace(/\*([^*]+)\*/g, '<em class="text-slate-300 italic">$1</em>')
+      .replace(/`([^`]+)`/g, '<code class="font-mono text-[12px] px-1.5 py-0.5 rounded bg-stonewash text-ink border border-rule">$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong class="text-ink font-semibold">$1</strong>')
+      .replace(/\*([^*]+)\*/g, '<em class="italic text-inkmuted">$1</em>')
       .replace(/\[(e\d+(?:\s*,\s*e\d+)*)\]/g, (_, grp) =>
         grp.split(',').map(id => id.trim()).map(id =>
-          `<button type="button" onclick="switchTab('blackboard');inspectEntry('${id}')" class="font-mono text-[11px] px-1 py-0.5 rounded bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/35 mr-0.5">[${id}]</button>`
+          `<button type="button" onclick="switchTab('blackboard');inspectEntry('${id}')" class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-stonewash border border-rule text-navy hover:bg-ink hover:text-paper transition mr-0.5">${id}</button>`
         ).join('')
       );
 
@@ -353,52 +429,62 @@
       document.getElementById('exportBtnWrap').classList.add('hidden');
       document.getElementById('exportMenu').classList.add('hidden');
       hideError();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     function toggleExportMenu() {
       document.getElementById('exportMenu').classList.toggle('hidden');
     }
 
+    document.addEventListener('click', (e) => {
+      const wrap = document.getElementById('exportBtnWrap');
+      const menu = document.getElementById('exportMenu');
+      if (menu && !menu.classList.contains('hidden') && !wrap.contains(e.target) && !menu.contains(e.target)) {
+        menu.classList.add('hidden');
+      }
+    });
+
     async function init() {
       try {
         const res = await fetch('/api/samples');
         const data = await res.json();
         liveAvailable = !!data.live_mode_available;
+
         const pill = document.getElementById('modePill');
         pill.classList.remove('hidden');
+        const b = document.getElementById('uploadKeyBadge');
         if (liveAvailable) {
-          pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Live LLM Ready';
-          pill.className = 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border border-emerald-500/30 bg-emerald-500/10 text-emerald-300';
-          const b = document.getElementById('uploadKeyBadge');
-          b.textContent = 'Live API Ready';
-          b.className = 'text-[11px] font-medium px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 self-start';
+          pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-forest"></span> live';
+          pill.className = 'hidden sm:inline-flex items-center gap-1.5 text-xs font-mono text-forest';
+          b.textContent = 'live API ready';
+          b.className = 'text-xs font-mono px-3 py-1 rounded-full bg-forestbg text-forest border border-forest/20 self-start';
         } else {
-          pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Demo Trace Mode';
-          pill.className = 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border border-amber-500/30 bg-amber-500/10 text-amber-300';
-          const b = document.getElementById('uploadKeyBadge');
-          b.textContent = 'Add API key in .env for custom uploads';
-          b.className = 'text-[11px] font-medium px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30 self-start';
+          pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-ochre"></span> demo trace';
+          pill.className = 'hidden sm:inline-flex items-center gap-1.5 text-xs font-mono text-ochre';
+          b.textContent = 'add API key in .env';
+          b.className = 'text-xs font-mono px-3 py-1 rounded-full bg-ochrebg text-ochre border border-ochre/25 self-start';
         }
 
-        const grid = document.getElementById('samplesGrid');
-        grid.innerHTML = data.samples.map(s => `
-          <button onclick="runSample('${esc(s.id)}')" class="text-left glass hover:border-indigo-400/60 transition rounded-2xl p-5 flex flex-col justify-between group">
-            <div>
-              <div class="flex items-center justify-between gap-2 mb-2.5">
-                <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-400/20">${esc(s.badge)}</span>
-                <span class="text-[11px] text-slate-500 font-mono">${s.doc_count} docs • ~${fmt(s.est_tokens)} tok</span>
+        document.getElementById('samplesGrid').innerHTML = data.samples.map((s, idx) => `
+          <button onclick="runSample('${esc(s.id)}')" class="text-left sheet-card hover:border-ink/50 transition rounded-2xl p-7 flex flex-col justify-between group">
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2 text-xs font-mono text-inksoft">
+                <span>0${idx + 1} · ${s.doc_count} docs</span>
+                <span class="tabular">~${fmt(s.est_tokens)} tok</span>
               </div>
-              <h3 class="text-base font-bold text-white group-hover:text-indigo-200 transition">${esc(s.title)}</h3>
-              <p class="mt-1.5 text-xs text-slate-400 leading-relaxed">${esc(s.tagline)}</p>
+              <div class="space-y-2">
+                <h3 class="font-serif text-[1.45rem] font-normal leading-snug text-ink group-hover:underline decoration-rule underline-offset-4">${esc(s.title)}</h3>
+                <p class="text-sm text-inkmuted leading-relaxed">${esc(s.tagline)}</p>
+              </div>
             </div>
-            <div class="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-xs">
-              <span class="text-slate-500 truncate pr-2">${s.doc_names.map(esc).join(' · ')}</span>
-              <span class="text-indigo-400 font-semibold whitespace-nowrap">Audit →</span>
+            <div class="mt-7 pt-4 border-t border-rule flex items-center justify-between text-xs">
+              <span class="text-inksoft truncate pr-3">${esc(s.badge)}</span>
+              <span class="font-semibold text-ink whitespace-nowrap">Read Brief →</span>
             </div>
           </button>
         `).join('');
       } catch (e) {
-        showError('Failed to connect to ClauseGuard backend: ' + e.message);
+        showError('Unable to reach ClauseGuard API: ' + e.message);
       }
     }
 
@@ -415,26 +501,32 @@
       document.getElementById('resultsView').classList.add('hidden');
       document.getElementById('loadingView').classList.remove('hidden');
       document.getElementById('loadingTitle').textContent = title;
+      ['step0','step1','step2'].forEach((id, i) => {
+        const el = document.getElementById(id);
+        el.className = i === 0 ? 'flex items-center gap-3 text-ink' : 'flex items-center gap-3 text-inksoft';
+        el.firstChild.textContent = i === 0 ? '●' : '○';
+      });
+      document.getElementById('loadingSub').textContent = 'Drafting verification questions before reading full text.';
       let step = 0;
       const timer = setInterval(() => {
         step++;
         if (step === 1) {
-          document.getElementById('step1').className = 'flex items-center gap-2 text-indigo-300';
-          document.getElementById('step1').firstChild.textContent = '◉';
-          document.getElementById('loadingSub').textContent = 'Iter 1: Parallel workers reading each document once…';
+          const el = document.getElementById('step1');
+          el.className = 'flex items-center gap-3 text-ink'; el.firstChild.textContent = '●';
+          document.getElementById('loadingSub').textContent = 'Reading each file once in parallel into the blackboard…';
         } else if (step === 2) {
-          document.getElementById('step2').className = 'flex items-center gap-2 text-rose-300';
-          document.getElementById('step2').firstChild.textContent = '◉';
-          document.getElementById('loadingSub').textContent = 'Iter 2: cross_doc_verifier hunting contradictions & traps…';
+          const el = document.getElementById('step2');
+          el.className = 'flex items-center gap-3 text-ink'; el.firstChild.textContent = '●';
+          document.getElementById('loadingSub').textContent = 'Cross-checking contradictions & drafting your Executive Brief…';
           clearInterval(timer);
         }
-      }, 900);
+      }, 1400);
       return timer;
     }
 
     async function runSample(sampleId, forceFresh = false) {
       currentSampleId = sampleId;
-      const timer = showLoading(forceFresh ? 'Running fresh live swarm audit…' : 'Auditing sample contract pack…');
+      const timer = showLoading(forceFresh ? 'Running fresh live audit…' : 'Reviewing sample contract bundle…');
       try {
         const qs = forceFresh ? '?force_fresh=true' : '';
         const res = await fetch(`/api/analyze/sample/${encodeURIComponent(sampleId)}${qs}`, { method: 'POST' });
@@ -460,14 +552,14 @@
       if (!files.length) { showError('Attach at least 1 PDF, TXT, or MD file.'); return; }
       const totalBytes = files.reduce((acc, f) => acc + f.size, 0);
       if (totalBytes > 4 * 1024 * 1024) {
-        showError('Total file size exceeds 4 MB (Vercel serverless ceiling). Upload smaller/compressed PDFs or fewer files.');
+        showError('Total file size exceeds 4 MB (Vercel serverless ceiling). Upload smaller PDFs or fewer files.');
         return;
       }
       const fd = new FormData();
       for (const f of files) fd.append('files', f);
       fd.append('title', document.getElementById('uploadTitle').value.trim() || 'Uploaded Contract Pack');
       fd.append('focus', document.getElementById('uploadFocus').value.trim() || 'Find hidden traps, obligations, dates, fees, and cross-document contradictions.');
-      const timer = showLoading('Running live Stateful Swarm on your files…');
+      const timer = showLoading('Auditing your uploaded bundle…');
       try {
         const res = await fetch('/api/analyze/upload', { method: 'POST', body: fd });
         clearInterval(timer);
@@ -499,32 +591,32 @@
       document.getElementById('sessionTitle').textContent = currentState.title;
       const badge = document.getElementById('sessionModeBadge');
       if (currentState.mode === 'live') {
-        badge.textContent = currentState.cached_from ? `LIVE SWARM · cached ${currentState.cached_from.slice(11,16)} UTC` : 'LIVE SWARM RUN';
-        badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 text-emerald-300';
+        badge.textContent = currentState.cached_from ? `live · cached ${currentState.cached_from.slice(11,16)} utc` : 'live audit';
+        badge.className = 'font-mono text-[11px] uppercase tracking-wider px-2.5 py-0.5 rounded-full border border-forest/30 bg-forestbg text-forest';
       } else {
-        badge.textContent = 'DEMO TRACE (no API key)';
-        badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-300';
+        badge.textContent = 'demo trace';
+        badge.className = 'font-mono text-[11px] uppercase tracking-wider px-2.5 py-0.5 rounded-full border border-ochre/30 bg-ochrebg text-ochre';
       }
       document.getElementById('providerText').textContent = currentState.provider_summary || '';
       document.getElementById('docChips').innerHTML = (currentState.documents || []).map(d =>
-        `<span class="text-[11px] font-mono px-2.5 py-0.5 rounded-lg bg-white/5 border ${d.truncated ? 'border-amber-500/50 text-amber-200' : 'border-white/10 text-slate-300'}">${esc(d.name)} <span class="text-slate-500">(~${fmt(d.est_tokens)} tok)</span>${d.truncated ? ' <span class="text-amber-300">· truncated at 28k chars</span>' : ''}</span>`
+        `<span class="text-xs font-mono px-2.5 py-1 rounded-md bg-stonewash border ${d.truncated ? 'border-ochre/50 text-ochre' : 'border-rule text-inkmuted'}">${esc(d.name)} <span class="text-inksoft">~${fmt(d.est_tokens)} tok</span>${d.truncated ? ' · truncated' : ''}</span>`
       ).join('');
 
       document.getElementById('suggestedChips').innerHTML = currentSuggestions.map(q =>
-        `<button type="button" onclick="useSuggested(${JSON.stringify(q).replace(/"/g,'&quot;')})" class="text-[11px] text-left px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-400/20 text-indigo-200 transition">${esc(q)}</button>`
+        `<button type="button" onclick="useSuggested(${JSON.stringify(q).replace(/"/g,'&quot;')})" class="text-xs text-left px-3 py-1.5 rounded-lg bg-paper hover:bg-stonewash border border-rule text-inkmuted hover:text-ink transition">${esc(q)}</button>`
       ).join('');
 
       document.getElementById('emailOutput').classList.add('hidden');
-      switchTab('blackboard');
       renderAll();
-
-      // Auto-select top contradiction in provenance drawer
-      const firstCrit = (currentState.entries || []).find(e => e.category === 'contradiction') || (currentState.entries || [])[0];
+      switchTab('brief');
+      const firstCrit = (currentState.entries || []).find(e => e.created_by.iteration === 2) || (currentState.entries || [])[0];
       if (firstCrit) inspectEntry(firstCrit.id);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     function renderAll() {
       renderKPIs();
+      renderBrief();
       renderTimeline();
       renderEntries();
       renderFollowUps();
@@ -536,56 +628,149 @@
       const s = currentState.summary || {};
       const qv = s.quotes_checked ? `${s.quotes_verified || 0}/${s.quotes_checked}` : '—';
       const items = [
-        { label: 'Contradictions / Mismatches', val: s.contradictions_found || 0, accent: 'text-rose-400' },
-        { label: 'Critical / High Findings', val: s.critical_high_findings || 0, accent: 'text-amber-400' },
-        { label: 'Quotes Verified (Auto)', val: qv, accent: 'text-emerald-400' },
-        { label: 'Signals Addressed', val: `${s.signals_addressed || 0}/${s.signals_total || 0}`, accent: 'text-indigo-300' },
-        { label: 'Ingest Cost (Est.)', val: `$${Number(s.ingest_cost_usd || 0).toFixed(4)}`, accent: 'text-cyan-300' },
+        { label: 'Contradictions', val: s.contradictions_found || 0, cls: (s.contradictions_found || 0) > 0 ? 'text-crimson' : 'text-ink' },
+        { label: 'High / Critical', val: s.critical_high_findings || 0, cls: 'text-ink' },
+        { label: 'Quotes Verified', val: qv, cls: 'text-forest' },
+        { label: 'Signals Closed', val: `${s.signals_addressed || 0}/${s.signals_total || 0}`, cls: 'text-ink' },
+        { label: 'Audit Cost', val: `$${Number(s.ingest_cost_usd || 0).toFixed(4)}`, cls: 'text-ink' },
       ];
       document.getElementById('kpiRow').innerHTML = items.map(k => `
-        <div class="glass rounded-xl p-4">
-          <div class="text-[11px] text-slate-400">${k.label}</div>
-          <div class="text-2xl font-extrabold font-mono mt-1 ${k.accent}">${k.val}</div>
+        <div class="px-5 py-5">
+          <div class="font-mono text-[10px] uppercase tracking-[0.12em] text-inksoft">${k.label}</div>
+          <div class="font-serif text-3xl font-normal mt-1 tabular ${k.cls}">${k.val}</div>
         </div>
       `).join('');
     }
 
-    function quoteBadge(status, score) {
-      if (status === 'verified') return `<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">✓ Quote Verified</span>`;
-      if (status === 'partial') return `<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">~ Partial (${Math.round((score||0)*100)}%)</span>`;
-      if (status === 'unverified') return `<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30">! Check Source</span>`;
-      return '';
+    function renderBrief() {
+      const box = document.getElementById('briefContainer');
+      const b = currentState.executive_brief;
+      if (!b) {
+        // Fallback summary derived directly from Iter 2 findings if brief omitted
+        const top = (currentState.entries || []).filter(e => e.created_by.iteration === 2);
+        box.innerHTML = `
+          <div class="sheet-card rounded-2xl p-8 sm:p-10 space-y-5">
+            <p class="font-mono text-xs uppercase tracking-[0.12em] text-crimson">Audit Summary</p>
+            <h2 class="font-serif text-3xl leading-snug text-ink">${top.length ? esc(top[0].title) : 'Review findings below'}</h2>
+            <ul class="space-y-3 text-[15px] text-inkmuted leading-relaxed prose-measure">
+              ${top.slice(0,4).map(e => `<li class="flex gap-3"><span class="text-crimson font-mono text-xs mt-1">—</span><span><strong class="text-ink">${esc(e.title)}:</strong> ${esc(e.content)}</span></li>`).join('')}
+            </ul>
+          </div>`;
+        return;
+      }
+
+      const toneStyles = {
+        critical: { pill: 'bg-crimsonbg text-crimson border-crimson/25', bar: 'border-l-crimson' },
+        caution: { pill: 'bg-ochrebg text-ochre border-ochre/25', bar: 'border-l-ochre' },
+        calm: { pill: 'bg-forestbg text-forest border-forest/25', bar: 'border-l-forest' },
+      }[b.verdict_tone] || { pill: 'bg-ochrebg text-ochre border-ochre/25', bar: 'border-l-ochre' };
+
+      const matrixRows = (b.conflict_matrix || []).map(r => `
+        <tr class="border-t border-rule align-top">
+          <td class="py-5 pr-5 font-semibold text-sm text-ink whitespace-nowrap">${esc(r.issue)}</td>
+          <td class="py-5 pr-5 text-sm leading-relaxed">
+            <div class="font-mono text-[11px] text-inksoft mb-1">${esc(r.left_label)}</div>
+            <div class="text-ink">${esc(r.left_text)}</div>
+          </td>
+          <td class="py-5 pr-5 text-sm leading-relaxed">
+            <div class="font-mono text-[11px] text-inksoft mb-1">${esc(r.right_label)}</div>
+            <div class="text-ink">${esc(r.right_text)}</div>
+          </td>
+          <td class="py-5 text-sm leading-relaxed">
+            <div class="text-inkmuted mb-1.5">${esc(r.impact)}</div>
+            <div class="text-forest font-medium">Fix: ${esc(r.recommended_fix)}</div>
+          </td>
+        </tr>
+      `).join('');
+
+      const sanityHtml = (b.legal_sanity_notes || []).length ? `
+        <div class="rounded-xl bg-stonewash/70 border border-rule p-6 sm:p-7 space-y-3">
+          <p class="font-mono text-[11px] uppercase tracking-[0.12em] text-inksoft">Jurisdiction &amp; Counsel Notes</p>
+          <ul class="space-y-2.5 text-sm text-inkmuted leading-relaxed prose-measure">
+            ${b.legal_sanity_notes.map(n => `<li class="flex gap-3"><span class="text-inksoft">·</span><span>${esc(n)}</span></li>`).join('')}
+          </ul>
+        </div>` : '';
+
+      box.innerHTML = `
+        <article class="sheet-card rounded-2xl border-l-4 ${toneStyles.bar} p-8 sm:p-11 space-y-8">
+          <div class="space-y-4">
+            <span class="inline-block font-mono text-[11px] uppercase tracking-[0.12em] px-3 py-1 rounded-full border ${toneStyles.pill}">${esc(b.verdict)}</span>
+            <h2 class="font-serif text-2xl sm:text-[2.1rem] font-normal leading-[1.28] text-ink prose-measure">${esc(b.headline)}</h2>
+            ${b.transaction_check ? `<p class="text-sm text-inkmuted leading-relaxed prose-measure">${esc(b.transaction_check)}</p>` : ''}
+          </div>
+          ${(b.tldr || []).length ? `
+            <div class="pt-6 border-t border-rule grid grid-cols-1 md:grid-cols-3 gap-6">
+              ${b.tldr.map((pt, i) => `
+                <div class="space-y-1.5">
+                  <div class="font-mono text-[11px] text-inksoft">Key Point 0${i + 1}</div>
+                  <p class="text-[15px] text-ink leading-[1.65]">${esc(pt)}</p>
+                </div>`).join('')}
+            </div>` : ''}
+        </article>
+
+        ${matrixRows ? `
+          <div class="sheet-card rounded-2xl p-7 sm:p-9 space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+              <h3 class="font-serif text-2xl font-normal text-ink">Side-by-side comparison</h3>
+              <button onclick="switchTab('blackboard')" class="text-xs font-medium text-inkmuted hover:text-ink underline underline-offset-4">Inspect all source quotes →</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse min-w-[680px]">
+                <thead>
+                  <tr class="font-mono text-[10px] uppercase tracking-[0.12em] text-inksoft">
+                    <th class="pb-3 pr-5 font-medium">Issue</th>
+                    <th class="pb-3 pr-5 font-medium">First Clause</th>
+                    <th class="pb-3 pr-5 font-medium">Conflicting Clause</th>
+                    <th class="pb-3 font-medium">Practical Impact &amp; Fix</th>
+                  </tr>
+                </thead>
+                <tbody>${matrixRows}</tbody>
+              </table>
+            </div>
+          </div>` : ''}
+
+        ${sanityHtml}
+      `;
     }
 
     function renderTimeline() {
       document.getElementById('timelineRow').innerHTML = (currentState.snapshots || []).map(sn => `
-        <div class="rounded-xl bg-black/30 border border-white/10 p-3">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-bold text-indigo-300">${esc(sn.label)}</span>
-            <span class="text-[10px] font-mono text-slate-400">${sn.entries_count} entries • ${sn.signals_addressed}/${sn.signals_addressed + sn.signals_open} sig</span>
+        <div class="rounded-xl bg-paper border border-rule p-5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-mono text-xs font-medium text-ink">${esc(sn.label)}</span>
+            <span class="font-mono text-[11px] text-inksoft tabular">${sn.entries_count} entries</span>
           </div>
-          <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">${esc(sn.summary)}</p>
+          <p class="text-sm text-inkmuted leading-relaxed">${esc(sn.summary)}</p>
         </div>
       `).join('');
     }
 
-    function sevBadge(sev) {
-      const m = {
-        critical: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
-        high: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
-        medium: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-        low: 'bg-slate-500/20 text-slate-300 border-slate-500/30',
-        info: 'bg-slate-700/30 text-slate-300 border-slate-600/30',
-      };
-      return m[sev] || m.info;
+    function sevDot(sev) {
+      if (sev === 'critical') return 'bg-crimson';
+      if (sev === 'high') return 'bg-ochre';
+      if (sev === 'medium') return 'bg-navy';
+      return 'bg-inksoft';
+    }
+
+    function sevLabel(sev) {
+      if (sev === 'critical') return 'text-crimson';
+      if (sev === 'high') return 'text-ochre';
+      return 'text-inkmuted';
+    }
+
+    function quoteBadge(status, score) {
+      if (status === 'verified') return `<span class="text-forest font-mono text-[11px]">✓ Verified quote</span>`;
+      if (status === 'partial') return `<span class="text-ochre font-mono text-[11px]">~ Partial (${Math.round((score||0)*100)}%)</span>`;
+      if (status === 'unverified') return `<span class="text-crimson font-mono text-[11px]">! Check source</span>`;
+      return '';
     }
 
     function setFilter(f) {
       currentFilter = f;
       document.querySelectorAll('.flt-btn').forEach(b => {
         b.className = b.dataset.filter === f
-          ? 'flt-btn text-xs px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/40'
-          : 'flt-btn text-xs px-3 py-1 rounded-full bg-white/5 text-slate-300 border border-white/10';
+          ? 'flt-btn text-xs font-medium px-3.5 py-1.5 rounded-full bg-ink text-paper'
+          : 'flt-btn text-xs font-medium px-3.5 py-1.5 rounded-full bg-sheet border border-rule text-inkmuted hover:text-ink';
       });
       renderEntries();
     }
@@ -596,71 +781,89 @@
       if (currentFilter === 'observations') list = list.filter(e => e.type === 'observation');
       if (currentFilter === 'gaps') list = list.filter(e => e.type === 'gap' || e.type === 'calculation');
 
-      // Show cross-doc verifier findings first
       list.sort((a, b) => (b.created_by.iteration - a.created_by.iteration) || (a.severity === 'critical' ? -1 : 1));
 
       document.getElementById('entriesList').innerHTML = list.map(e => {
-        const glow = e.severity === 'critical' ? 'card-glow-critical' : e.severity === 'high' ? 'card-glow-high' : '';
-        const decay = e.original_confidence !== null && e.original_confidence !== undefined
-          ? `<span class="text-[10px] font-mono text-rose-300 line-through">${e.original_confidence.toFixed(2)}</span> <span class="text-[10px] font-mono text-amber-300">→ ${e.confidence.toFixed(2)}</span>`
-          : `<span class="text-[10px] font-mono text-slate-400">conf ${e.confidence.toFixed(2)}</span>`;
+        const decay = e.original_confidence != null
+          ? `<span class="font-mono text-[11px] text-crimson line-through">${e.original_confidence.toFixed(2)}</span> <span class="font-mono text-[11px] text-ochre">→ ${e.confidence.toFixed(2)}</span>`
+          : `<span class="font-mono text-[11px] text-inksoft">${e.confidence.toFixed(2)}</span>`;
         return `
-          <button onclick="inspectEntry('${esc(e.id)}')" class="w-full text-left glass ${glow} hover:border-indigo-400/60 transition rounded-2xl p-4 block">
-            <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="font-mono text-[11px] font-semibold text-indigo-300">[${esc(e.id)}]</span>
-                <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full border ${sevBadge(e.severity)}">${esc(e.severity)}</span>
-                <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-slate-300">${esc(e.type)} / ${esc(e.category)}</span>
-                ${quoteBadge(e.quote_status, e.quote_match_score)}
+          <button onclick="inspectEntry('${esc(e.id)}')" class="w-full text-left sheet-card hover:border-ink/50 transition rounded-2xl p-6 block space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex items-center gap-2.5">
+                <span class="w-2 h-2 rounded-full ${sevDot(e.severity)}"></span>
+                <span class="font-mono text-[11px] uppercase tracking-wider font-medium ${sevLabel(e.severity)}">${esc(e.severity)}</span>
+                <span class="text-rule">·</span>
+                <span class="font-mono text-[11px] text-inksoft">[${esc(e.id)}] ${esc(e.category.replace(/_/g,' '))}</span>
               </div>
-              <div class="flex items-center gap-2">${decay}</div>
+              <div class="flex items-center gap-3">
+                ${quoteBadge(e.quote_status, e.quote_match_score)}
+                ${decay}
+              </div>
             </div>
-            <h4 class="text-sm font-bold text-white">${esc(e.title || e.category)}</h4>
-            <p class="text-xs text-slate-300 mt-1 leading-relaxed">${esc(e.content)}</p>
-            ${e.source ? `<div class="mt-2.5 text-[11px] font-mono text-slate-400 truncate">📄 ${esc(e.source.document)} ${e.source.section ? '· ' + esc(e.source.section) : ''}</div>` : ''}
+            <h4 class="font-serif text-[1.28rem] font-medium text-ink leading-snug">${esc(e.title || e.category)}</h4>
+            <p class="text-[14.5px] text-inkmuted leading-[1.68]">${esc(e.content)}</p>
+            ${e.source ? `<div class="pt-1 font-mono text-[11px] text-inksoft truncate">${esc(e.source.document)}${e.source.section ? ' · ' + esc(fmtSec(e.source.section)) : ''}</div>` : ''}
           </button>
         `;
-      }).join('') || '<div class="glass rounded-xl p-6 text-center text-sm text-slate-400">No entries match this filter.</div>';
+      }).join('') || '<div class="sheet-card rounded-2xl p-8 text-center text-sm text-inkmuted">No entries match this filter.</div>';
     }
 
     function inspectEntry(id) {
       const e = (currentState.entries || []).find(x => x.id === id);
       if (!e) return;
       const decayHtml = e.original_confidence != null
-        ? `<div class="rounded-lg bg-rose-500/10 border border-rose-500/30 p-2.5 text-xs text-rose-200">
-             <strong>Confidence decayed:</strong> ${e.original_confidence.toFixed(2)} → ${e.confidence.toFixed(2)} after cross-document contradiction.
-           </div>`
-        : '';
+        ? `<div class="rounded-lg bg-crimsonbg border border-crimson/20 px-4 py-3 text-xs text-crimson leading-relaxed">
+             Confidence lowered from <strong>${e.original_confidence.toFixed(2)}</strong> to <strong>${e.confidence.toFixed(2)}</strong> after cross-document verification found a conflicting clause.
+           </div>` : '';
+      const impactHtml = e.plain_impact
+        ? `<div class="space-y-1">
+             <p class="font-mono text-[10px] uppercase tracking-[0.12em] text-inksoft">Why It Matters</p>
+             <p class="text-sm text-ink leading-relaxed">${esc(e.plain_impact)}</p>
+           </div>` : '';
+      const redlineHtml = e.recommended_redline
+        ? `<div class="rounded-xl bg-forestbg border border-forest/20 p-4 space-y-2">
+             <div class="flex items-center justify-between gap-2">
+               <span class="font-mono text-[10px] uppercase tracking-[0.12em] text-forest">Proposed Replacement Language</span>
+               <button type="button" onclick="copyText(${JSON.stringify(e.recommended_redline).replace(/"/g,'&quot;')}, this)" class="text-[11px] font-medium text-forest underline underline-offset-2">Copy</button>
+             </div>
+             <p class="font-serif italic text-[15px] text-ink leading-relaxed">"${esc(e.recommended_redline)}"</p>
+           </div>` : '';
       const linksHtml = (e.supports?.length || e.contradicts?.length)
-        ? `<div class="space-y-1.5 text-xs">
-             ${e.supports?.length ? `<div><span class="text-slate-400">Supports:</span> ${e.supports.map(x => `<button onclick="inspectEntry('${esc(x)}')" class="font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 mr-1">[${esc(x)}]</button>`).join('')}</div>` : ''}
-             ${e.contradicts?.length ? `<div><span class="text-slate-400">Contradicts:</span> ${e.contradicts.map(x => `<button onclick="inspectEntry('${esc(x)}')" class="font-mono px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 mr-1">[${esc(x)}]</button>`).join('')}</div>` : ''}
-           </div>`
-        : '';
+        ? `<div class="space-y-2 pt-2 border-t border-rule text-xs">
+             ${e.supports?.length ? `<div><span class="text-inksoft mr-1.5">Built from:</span> ${e.supports.map(x => `<button onclick="inspectEntry('${esc(x)}')" class="font-mono px-2 py-0.5 rounded bg-stonewash border border-rule text-ink hover:bg-ink hover:text-paper transition mr-1">${esc(x)}</button>`).join('')}</div>` : ''}
+             ${e.contradicts?.length ? `<div><span class="text-inksoft mr-1.5">Conflicts with:</span> ${e.contradicts.map(x => `<button onclick="inspectEntry('${esc(x)}')" class="font-mono px-2 py-0.5 rounded bg-crimsonbg border border-crimson/20 text-crimson mr-1">${esc(x)}</button>`).join('')}</div>` : ''}
+           </div>` : '';
 
       document.getElementById('provenancePanel').innerHTML = `
-        <div class="space-y-3 fade-in">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="font-mono text-xs font-bold text-indigo-300">[${esc(e.id)}]</span>
-            <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full border ${sevBadge(e.severity)}">${esc(e.severity)}</span>
+        <div class="space-y-5 fade-in">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-mono text-xs text-inksoft">[${esc(e.id)}] · ${esc(e.severity.toUpperCase())}</span>
             ${quoteBadge(e.quote_status, e.quote_match_score)}
           </div>
-          <h4 class="text-base font-bold text-white leading-snug">${esc(e.title)}</h4>
-          <p class="text-xs text-slate-300 leading-relaxed">${esc(e.content)}</p>
+          <h4 class="font-serif text-xl font-medium text-ink leading-snug">${esc(e.title)}</h4>
+          <p class="text-[14.5px] text-inkmuted leading-[1.7]">${esc(e.content)}</p>
           ${decayHtml}
+          ${impactHtml}
           ${e.source ? `
-            <div class="rounded-xl bg-black/40 border border-white/10 p-3 space-y-1">
-              <div class="text-[10px] uppercase tracking-wider text-slate-500">Verbatim Source Quote</div>
-              <div class="text-xs font-mono text-indigo-200">${esc(e.source.document)} ${e.source.section ? '· ' + esc(e.source.section) : ''}</div>
-              ${e.source.evidence ? `<blockquote class="text-xs italic text-slate-200 border-l-2 border-indigo-400 pl-2.5 mt-1.5">"${esc(e.source.evidence)}"</blockquote>` : ''}
-            </div>
-          ` : ''}
+            <div class="rounded-xl bg-paper border border-rule p-4 space-y-2">
+              <div class="font-mono text-[11px] text-inksoft">${esc(e.source.document)}${e.source.section ? ' · ' + esc(fmtSec(e.source.section)) : ''}</div>
+              ${e.source.evidence ? `<blockquote class="font-serif italic text-[15px] text-ink leading-relaxed border-l-2 border-ink/25 pl-3.5">"${esc(e.source.evidence)}"</blockquote>` : ''}
+            </div>` : ''}
+          ${redlineHtml}
           ${linksHtml}
-          <div class="pt-2 border-t border-white/10 text-[11px] font-mono text-slate-500">
-            Worker: ${esc(e.created_by.worker_id)} (${esc(e.created_by.role)}) · Iter ${e.created_by.iteration}
-          </div>
+          <p class="pt-3 border-t border-rule font-mono text-[11px] text-inksoft">
+            ${esc(e.created_by.worker_id)} · Iteration ${e.created_by.iteration}
+          </p>
         </div>
       `;
+    }
+
+    async function copyText(txt, btn) {
+      await navigator.clipboard.writeText(txt);
+      const old = btn.textContent;
+      btn.textContent = 'Copied';
+      setTimeout(() => btn.textContent = old, 1400);
     }
 
     function useSuggested(q) {
@@ -675,16 +878,14 @@
         body: JSON.stringify(payload),
       });
       if (res.status === 404 && currentState) {
-        // Serverless container cold-started — transparently rehydrate from client snapshot
-        const retryPayload = {
-          ...payload,
-          fallback_state: currentState,
-          fallback_documents: currentDocs.map(d => ({ name: d.name, content: d.content, doc_type: 'contract' })),
-        };
         res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(retryPayload),
+          body: JSON.stringify({
+            ...payload,
+            fallback_state: currentState,
+            fallback_documents: currentDocs.map(d => ({ name: d.name, content: d.content, doc_type: 'contract' })),
+          }),
         });
       }
       return res;
@@ -709,23 +910,28 @@
         '',
         `- **Mode:** \`${currentState.mode}\` (${currentState.provider_summary || ''})`,
         `- **Documents:** ${(currentState.documents || []).map(d => d.name).join(', ')}`,
-        `- **Entries:** ${s.blackboard_entries || 0} (${s.contradictions_found || 0} contradictions/mismatches, ${s.critical_high_findings || 0} critical/high)`,
         `- **Quotes Verified:** ${s.quotes_verified || 0}/${s.quotes_checked || 0}`,
         `- **Ingest Cost:** $${Number(s.ingest_cost_usd || 0).toFixed(5)}`,
         '',
-        '## Findings',
       ];
+      if (currentState.executive_brief) {
+        const b = currentState.executive_brief;
+        lines.push(`## Executive Verdict: ${b.verdict}`, '', b.headline, '');
+        if (b.tldr?.length) lines.push(...b.tldr.map(t => `- ${t}`), '');
+      }
+      lines.push('## Findings');
       for (const e of (currentState.entries || [])) {
         if (e.type === 'strategy') continue;
         lines.push(`\n### [${e.id}] ${e.title || e.type} (\`${e.severity}\`, quote=\`${e.quote_status}\`)`);
         lines.push(e.content);
         if (e.source) {
-          lines.push(`- **Source:** ${e.source.document} (${e.source.section || ''})`);
+          lines.push(`- **Source:** ${e.source.document} (${fmtSec(e.source.section)})`);
           if (e.source.evidence) lines.push(`> "${e.source.evidence}"`);
         }
+        if (e.recommended_redline) lines.push(`- **Proposed Redline:** "${e.recommended_redline}"`);
       }
       if (currentState.negotiation_email) {
-        lines.push('\n## Draft Negotiation Email', `**Subject:** ${currentState.negotiation_email.subject}`, '', currentState.negotiation_email.body);
+        lines.push('\n## Pushback Email', `**Subject:** ${currentState.negotiation_email.subject}`, '', currentState.negotiation_email.body);
       }
       const blob = new Blob([lines.join('\n')], { type: 'text/markdown' });
       const a = document.createElement('a');
@@ -741,7 +947,7 @@
       const q = document.getElementById('followupInput').value.trim();
       if (!q) return;
       const btn = document.getElementById('followupBtn');
-      btn.disabled = true; btn.textContent = 'Querying…';
+      btn.disabled = true; btn.textContent = 'Searching…';
       try {
         const res = await postWithColdStartRetry('/api/followup', {
           session_id: currentState.session_id,
@@ -761,28 +967,28 @@
       } catch (e) {
         showError(e.message);
       } finally {
-        btn.disabled = false; btn.textContent = 'Query Blackboard →';
+        btn.disabled = false; btn.textContent = 'Ask Blackboard →';
       }
     }
 
     function renderFollowUps() {
       const box = document.getElementById('followupHistory');
       if (!currentState.follow_ups?.length) {
-        box.innerHTML = `<div class="glass rounded-xl p-5 text-xs text-slate-400">Ask a question above to watch follow-up queries read only the compact blackboard instead of re-reading raw documents.</div>`;
+        box.innerHTML = `<div class="rounded-xl border border-rule bg-paper p-6 text-sm text-inkmuted">Ask a question above to query the persistent blackboard without re-reading raw PDFs.</div>`;
         return;
       }
       box.innerHTML = currentState.follow_ups.slice().reverse().map(f => {
         const pct = f.stateless_est_tokens > 0 ? Math.round((1 - f.stateful_tokens / f.stateless_est_tokens) * 100) : 0;
         return `
-          <div class="glass rounded-2xl p-4 space-y-2.5">
-            <div class="flex items-start justify-between gap-2">
-              <div class="text-sm font-bold text-white">Q: ${esc(f.question)}</div>
-              <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">${pct > 0 ? `-${pct}% tok` : `${fmt(f.stateful_tokens)} tok`}</span>
+          <div class="sheet-card rounded-2xl p-7 space-y-4">
+            <div class="flex items-start justify-between gap-4">
+              <h4 class="font-serif text-lg font-medium text-ink leading-snug">${esc(f.question)}</h4>
+              <span class="font-mono text-xs px-2.5 py-1 rounded-full bg-forestbg text-forest border border-forest/20 whitespace-nowrap shrink-0 tabular">${pct > 0 ? `−${pct}% tokens` : `${fmt(f.stateful_tokens)} tok`}</span>
             </div>
-            <div class="text-xs text-slate-200 whitespace-pre-wrap leading-relaxed">${renderRich(f.answer)}</div>
-            <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10 text-[11px] font-mono text-slate-400">
-              <span>Stateful: <strong class="text-emerald-300">${fmt(f.stateful_tokens)} tok</strong> (${f.stateful_latency_ms}ms)</span>
-              <span>vs Stateless: <strong class="text-rose-300">~${fmt(f.stateless_est_tokens)} tok</strong>${f.stateless_actual_tokens ? ` (measured live!)` : ' (raw corpus est.)'}</span>
+            <div class="text-[15px] text-inkmuted whitespace-pre-wrap leading-[1.75] prose-measure">${renderRich(f.answer)}</div>
+            <div class="pt-4 border-t border-rule flex flex-wrap gap-x-6 gap-y-1 font-mono text-xs text-inksoft tabular">
+              <span>Stateful: <strong class="text-forest">${fmt(f.stateful_tokens)} tok</strong> (${f.stateful_latency_ms}ms)</span>
+              <span>Stateless: <strong class="text-ink">~${fmt(f.stateless_est_tokens)} tok</strong>${f.stateless_actual_tokens ? ' (live)' : ' (est.)'}</span>
             </div>
           </div>
         `;
@@ -798,45 +1004,34 @@
       const stlW = Math.max(4, Math.round((stl / maxVal) * 100));
 
       document.getElementById('proofMeterPanel').innerHTML = `
-        <div class="text-xs text-slate-400">
-          Raw corpus: <strong class="text-white font-mono">${fmt(s.raw_corpus_tokens)} tok</strong> ·
-          Follow-ups run: <strong class="text-white font-mono">${s.followup_count || 0}</strong>
-        </div>
+        <p class="text-sm text-inkmuted tabular">
+          Raw corpus: <strong class="text-ink font-mono">${fmt(s.raw_corpus_tokens)} tok</strong> ·
+          Follow-ups: <strong class="text-ink font-mono">${s.followup_count || 0}</strong>
+        </p>
         ${stl > 0 ? `
-          <div class="space-y-2.5">
-            <div>
-              <div class="flex justify-between text-xs mb-1">
-                <span class="text-rose-300 font-medium">Stateless Re-Read (follow-ups)</span>
-                <span class="font-mono text-rose-200">${fmt(stl)} tok</span>
-              </div>
-              <div class="h-3 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-gradient-to-r from-rose-500 to-amber-500 rounded-full" style="width:${stlW}%"></div></div>
+          <div class="space-y-4">
+            <div class="space-y-1.5">
+              <div class="flex justify-between text-xs"><span class="text-inkmuted">Stateless re-read</span><span class="font-mono text-ink tabular">${fmt(stl)} tok</span></div>
+              <div class="h-2.5 rounded-full bg-stonewash overflow-hidden"><div class="h-full bg-ink/35 rounded-full" style="width:${stlW}%"></div></div>
             </div>
-            <div>
-              <div class="flex justify-between text-xs mb-1">
-                <span class="text-emerald-300 font-medium">Stateful Blackboard (follow-ups)</span>
-                <span class="font-mono text-emerald-200">${fmt(stf)} tok</span>
-              </div>
-              <div class="h-3 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-emerald-400 rounded-full" style="width:${stfW}%"></div></div>
+            <div class="space-y-1.5">
+              <div class="flex justify-between text-xs"><span class="text-forest font-medium">ClauseGuard blackboard</span><span class="font-mono text-forest tabular">${fmt(stf)} tok</span></div>
+              <div class="h-2.5 rounded-full bg-stonewash overflow-hidden"><div class="h-full bg-forest rounded-full" style="width:${stfW}%"></div></div>
             </div>
-            <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 text-center">
-              <div class="text-2xl font-extrabold font-mono text-emerald-300">${s.followup_savings_pct || 0}%</div>
-              <div class="text-[11px] text-emerald-200">fewer follow-up tokens vs stateless re-reading</div>
+            <div class="pt-4 border-t border-rule flex items-baseline justify-between">
+              <span class="text-sm text-inkmuted">Follow-up savings</span>
+              <span class="font-serif text-4xl text-forest tabular">${s.followup_savings_pct || 0}%</span>
             </div>
           </div>
-        ` : `<div class="rounded-xl bg-black/30 border border-white/10 p-3 text-xs text-slate-400">Run 1–2 follow-up questions on the left to populate the live Stateless vs. Stateful savings bar chart!</div>`}
+        ` : `<p class="text-sm text-inkmuted leading-relaxed">Run 1 or 2 follow-up questions on the left to compare real Stateful vs. Stateless token usage.</p>`}
       `;
 
       document.getElementById('metricsTable').innerHTML = (currentState.metrics || []).map(m => `
-        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/5">
-          <span class="text-indigo-200 truncate">${esc(m.stage)}</span>
-          <span class="text-slate-400 whitespace-nowrap">${fmt(m.total_tokens)} tok · ${m.latency_ms}ms</span>
+        <div class="flex items-center justify-between gap-2 py-2 border-b border-rule/70 last:border-b-0">
+          <span class="text-ink truncate">${esc(m.stage)}</span>
+          <span class="text-inksoft whitespace-nowrap">${fmt(m.total_tokens)} tok · ${m.latency_ms}ms</span>
         </div>
       `).join('');
-    }
-
-    function openNegotiateTab() {
-      switchTab('negotiate');
-      if (!currentState.negotiation_email) generateEmail();
     }
 
     async function generateEmail() {
@@ -854,11 +1049,11 @@
         document.getElementById('emailOutput').classList.remove('hidden');
         document.getElementById('emailSubject').textContent = data.email.subject;
         document.getElementById('emailBody').textContent = data.email.body;
-        document.getElementById('emailMeta').textContent = `Cites ${(data.email.cited_entry_ids || []).map(id => `[${id}]`).join(', ')} · Mode: ${data.email.mode}`;
+        document.getElementById('emailMeta').textContent = `Cites ${(data.email.cited_entry_ids || []).join(', ')} · Mode: ${data.email.mode}`;
       } catch (e) {
         showError(e.message);
       } finally {
-        btn.disabled = false; btn.textContent = 'Generate Draft';
+        btn.disabled = false; btn.textContent = 'Regenerate Draft';
       }
     }
 
@@ -866,26 +1061,25 @@
       const txt = `Subject: ${document.getElementById('emailSubject').textContent}\n\n${document.getElementById('emailBody').textContent}`;
       await navigator.clipboard.writeText(txt);
       const b = document.getElementById('copyEmailBtn');
-      b.textContent = 'Copied!';
-      setTimeout(() => b.textContent = 'Copy Email', 1600);
+      b.textContent = 'Copied';
+      setTimeout(() => b.textContent = 'Copy Email', 1500);
     }
 
     function renderSignalsAndDocs() {
       document.getElementById('signalsList').innerHTML = (currentState.signals || []).map(s => `
-        <div class="rounded-xl bg-black/30 border border-white/10 p-3">
-          <div class="flex items-center justify-between mb-1">
-            <span class="font-mono text-xs text-indigo-300">[${esc(s.id)}]</span>
-            <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full ${s.status === 'addressed' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}">${esc(s.status)}</span>
+        <div class="rounded-xl bg-paper border border-rule p-4 space-y-1.5">
+          <div class="flex items-center justify-between text-xs font-mono">
+            <span class="text-inksoft">${esc(s.id)}</span>
+            <span class="${s.status === 'addressed' ? 'text-forest' : 'text-ochre'}">${esc(s.status)}</span>
           </div>
-          <div class="text-xs text-slate-200">${esc(s.content)}</div>
-          ${s.resolved_by?.length ? `<div class="mt-1.5 text-[10px] font-mono text-slate-400">Resolved by: ${s.resolved_by.map(esc).join(', ')}</div>` : ''}
+          <p class="text-sm text-ink leading-relaxed">${esc(s.content)}</p>
         </div>
       `).join('');
 
       document.getElementById('docsPreviewList').innerHTML = currentDocs.map(d => `
-        <details class="rounded-xl bg-black/30 border border-white/10 p-3">
-          <summary class="cursor-pointer text-xs font-mono text-indigo-200 font-semibold">${esc(d.name)}</summary>
-          <pre class="mt-2 whitespace-pre-wrap text-[11px] font-mono text-slate-300 leading-relaxed max-h-72 overflow-y-auto">${esc(d.content)}</pre>
+        <details class="rounded-xl bg-paper border border-rule p-4">
+          <summary class="cursor-pointer text-sm font-mono text-ink font-medium">${esc(d.name)}</summary>
+          <pre class="mt-3 whitespace-pre-wrap text-xs font-mono text-inkmuted leading-relaxed max-h-80 overflow-y-auto">${esc(d.content)}</pre>
         </details>
       `).join('');
     }
@@ -893,10 +1087,8 @@
     function switchTab(name) {
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
       document.getElementById(`tab-${name}`).classList.remove('hidden');
-      document.querySelectorAll('.tab-btn').forEach(b => {
-        b.className = b.dataset.tab === name
-          ? 'tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white/10 text-white whitespace-nowrap'
-          : 'tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white whitespace-nowrap';
+      document.querySelectorAll('.tab-underline').forEach(b => {
+        b.classList.toggle('active', b.dataset.tab === name);
       });
       if (name === 'negotiate' && currentState && !currentState.negotiation_email) {
         generateEmail();

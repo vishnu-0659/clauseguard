@@ -478,6 +478,59 @@ def _populate_startup_demo(state: BlackboardState) -> None:
         CallMetric(stage="iter1_extract_handbook", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=590, completion_tokens=325, total_tokens=915, latency_ms=1280, est_cost_usd=0.00099),
         CallMetric(stage="iter2_cross_doc_verifier", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=890, completion_tokens=420, total_tokens=1310, latency_ms=1640, est_cost_usd=0.001317),
     ]
+    state.executive_brief = {
+        "verdict": "Negotiate Before Signing",
+        "verdict_tone": "critical",
+        "headline": "The Offer Letter promises 30 days' notice and buyout, but the Handbook silently overrides it to 90 days plus ₹5.5L in exit exposure.",
+        "transaction_check": "All three files cover the same job offer — except the NDA binds a Singapore holding entity instead of your Indian employer.",
+        "tldr": [
+            "Notice period jumps from 30 days (with buyout) to a mandatory 90 days at management's discretion.",
+            "Weekend projects and unapproved open-source commits become company property, with a 6-month post-exit tail.",
+            "Resigning within 18 months stacks a ₹2.5L flat clawback with 100% forfeiture of accrued variable bonus.",
+        ],
+        "conflict_matrix": [
+            {
+                "issue": "Notice Period",
+                "left_label": "Offer_Letter.txt §3",
+                "left_text": "30 days' notice or salary buyout",
+                "right_label": "Employee_Handbook_v4.txt §6.3",
+                "right_text": "90 days mandatory; buyout optional",
+                "impact": "Handbook prevails (§4), tripling your exit lock-in.",
+                "recommended_fix": "Make Offer Letter §3 override the Handbook on notice and buyout.",
+            },
+            {
+                "issue": "Legal Entity",
+                "left_label": "Offer_Letter.txt §1",
+                "left_text": "NovaStack Labs Pvt. Ltd. (India)",
+                "right_label": "NDA_and_IP_Agreement.txt §7",
+                "right_text": "NovaStack Holdings Pte. Ltd. (Singapore SIAC)",
+                "impact": "IP disputes push you into offshore Singapore arbitration.",
+                "recommended_fix": "Align NDA entity and governing law to your Indian employer.",
+            },
+            {
+                "issue": "Side Projects & OSS",
+                "left_label": "Offer_Letter.txt",
+                "left_text": "Silent on personal GitHub / OSS",
+                "right_label": "NDA_and_IP_Agreement.txt §2–§3",
+                "right_text": "Assigns off-hours work + 6-mo post-exit tail",
+                "impact": "Unapproved OSS contributions become Company Work Product.",
+                "recommended_fix": "Attach a Prior Inventions schedule and carve out personal OSS.",
+            },
+            {
+                "issue": "Exit Penalties",
+                "left_label": "Offer_Letter.txt §2",
+                "left_text": "Lists ₹18L CTC with no clawback",
+                "right_label": "Handbook §6.5, §7.2 & NDA §8",
+                "right_text": "₹2.5L clawback + bonus forfeit + ₹10L damages",
+                "impact": "Leaving before 18 months exposes up to ₹5.5L in earned pay.",
+                "recommended_fix": "Make training clawback pro-rata and cap/remove liquidated damages.",
+            },
+        ],
+        "legal_sanity_notes": [
+            "Verify with counsel: Post-termination 24-month non-competes face strict enforceability limits under Indian Contract Act §27.",
+            "Verify with counsel: Unilateral 7-day email amendments (§11.4) should not alter signed notice, pay, or clawback terms.",
+        ],
+    }
 
 
 def _populate_rental_demo(state: BlackboardState) -> None:
@@ -578,6 +631,25 @@ def _populate_rental_demo(state: BlackboardState) -> None:
         CallMetric(stage="iter1_extract_rules", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=460, completion_tokens=250, total_tokens=710, latency_ms=980, est_cost_usd=0.000763),
         CallMetric(stage="iter2_cross_doc_verifier", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=640, completion_tokens=330, total_tokens=970, latency_ms=1350, est_cost_usd=0.001017),
     ]
+    state.executive_brief = {
+        "verdict": "Do Not Sign As Written",
+        "verdict_tone": "critical",
+        "headline": "The House Rules Addendum quietly adds ₹1.05L in deposit, ₹80k in guaranteed deductions, and no-notice master-key entry.",
+        "transaction_check": "Both files cover Flat 402, Greenview Residency — directly conflicting on deposit, lock-in, escalation, and entry privacy.",
+        "tldr": [
+            "Deposit jumps from ₹1.75L (refundable) to ₹2.80L, with ₹35k non-refundable plus ₹45k mandatory painting fee.",
+            "Lock-in lengthens from 6 to 11 months, adding a ₹70k penalty and 60-day exit notice.",
+            "Addendum Clause 10 strips your 24-hour notice guarantee by allowing unannounced entry with a master key.",
+        ],
+        "conflict_matrix": [
+            {"issue": "Security Deposit", "left_label": "Agreement §3", "left_text": "₹1.75L fully refundable in 15 days", "right_label": "Addendum Clause 2 & 8", "right_text": "₹2.80L + ₹35k non-refundable + ₹45k paint", "impact": "Guaranteed ₹80k loss even if flat is spotless.", "recommended_fix": "Strike fixed deductions; limit to documented wear beyond normal use."},
+            {"issue": "Lock-in & Hike", "left_label": "Agreement §1–§2", "left_text": "6-mo lock-in, 30d notice, 5% hike", "right_label": "Addendum Clause 4 & 6", "right_text": "11-mo lock-in, 60d notice, 10% hike", "impact": "Relocating early triggers ₹70k rent forfeiture.", "recommended_fix": "Keep main lease terms; delete duplicate addendum clauses."},
+            {"issue": "Landlord Entry", "left_label": "Agreement §4", "left_text": "24h written notice, 10 AM–6 PM", "right_label": "Addendum Clause 10", "right_text": "Spare key, zero notice, 7 AM–10 PM", "impact": "Severe privacy loss for the tenant.", "recommended_fix": "Delete Clause 10 except for documented emergencies."},
+        ],
+        "legal_sanity_notes": [
+            "Verify with counsel: Under state tenancy laws, excessive late penalties (₹1,000/day compounded) and unannounced entry may be unenforceable.",
+        ],
+    }
 
 
 def _populate_saas_demo(state: BlackboardState) -> None:
@@ -662,3 +734,22 @@ def _populate_saas_demo(state: BlackboardState) -> None:
         CallMetric(stage="iter1_extract_dpa", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=400, completion_tokens=200, total_tokens=600, latency_ms=860, est_cost_usd=0.00062),
         CallMetric(stage="iter2_cross_doc_verifier", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=720, completion_tokens=340, total_tokens=1060, latency_ms=1420, est_cost_usd=0.001066),
     ]
+    state.executive_brief = {
+        "verdict": "Do Not Sign As Written",
+        "verdict_tone": "critical",
+        "headline": "Privacy Policy §6 grants an irrevocable license to train third-party AI models on your paid data — capped by a $100 vendor liability limit.",
+        "transaction_check": "All three files govern CloudPulse AI accounts, with direct conflicts on AI training rights, jurisdiction, and DPA liability.",
+        "tldr": [
+            "ToS says you own 100% of data, yet Privacy Policy §6 grants irrevocable AI training rights even on paid plans.",
+            "Deletion removes UI access only — data stays in trained model weights and backups indefinitely.",
+            "DPA defers all breach/GDPR liability back to the ToS $100 cap while your indemnity is uncapped.",
+        ],
+        "conflict_matrix": [
+            {"issue": "AI Model Training", "left_label": "ToS §3 / DPA §2", "left_text": "100% ownership; processor-only use", "right_label": "Privacy Policy §6", "right_text": "Irrevocable license for internal & 3rd-party AI", "impact": "Confidential customer data can train external models.", "recommended_fix": "Opt out of training in writing across all paid workspaces."},
+            {"issue": "Data Deletion", "left_label": "DPA §7", "left_text": "Permanent deletion within 30 days", "right_label": "Privacy Policy §8", "right_text": "Retained indefinitely in weights & backups", "impact": "Makes GDPR deletion certification impossible to fulfill.", "recommended_fix": "Require exclusion from training sets + written deletion certificate."},
+            {"issue": "Forum & Liability", "left_label": "ToS §8 & §11", "left_text": "Delaware courts; $100 vendor cap", "right_label": "Privacy §10 / DPA §9", "right_text": "Singapore SIAC; DPA capped at $100", "impact": "Severe data breaches yield minimal recovery; split forums.", "recommended_fix": "Unify jurisdiction and raise breach cap to 12–24 months' fees."},
+        ],
+        "legal_sanity_notes": [
+            "Verify with counsel: Allowing third-party model training on controller personal data conflicts with GDPR Art. 28 processor limits.",
+        ],
+    }

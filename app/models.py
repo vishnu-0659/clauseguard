@@ -70,6 +70,8 @@ class BlackboardEntry(BaseModel):
     addresses_signals: list[str] = Field(default_factory=list)
     quote_status: QuoteStatus = "derived"
     quote_match_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    recommended_redline: str = ""
+    plain_impact: str = ""
     created_by: WorkerMeta
 
 
@@ -132,6 +134,7 @@ class BlackboardState(BaseModel):
     metrics: list[CallMetric] = Field(default_factory=list)
     action_metrics: list[CallMetric] = Field(default_factory=list)  # negotiation email etc., kept separate from ingest
     follow_ups: list[FollowUpRecord] = Field(default_factory=list)
+    executive_brief: dict | None = None
     negotiation_email: dict | None = None
     summary: dict = Field(default_factory=dict)
 
