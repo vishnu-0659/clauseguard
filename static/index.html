@@ -599,7 +599,7 @@
       }
       document.getElementById('providerText').textContent = currentState.provider_summary || '';
       document.getElementById('docChips').innerHTML = (currentState.documents || []).map(d =>
-        `<span class="text-xs font-mono px-2.5 py-1 rounded-md bg-stonewash border ${d.truncated ? 'border-ochre/50 text-ochre' : 'border-rule text-inkmuted'}">${esc(d.name)} <span class="text-inksoft">~${fmt(d.est_tokens)} tok</span>${d.truncated ? ' · truncated' : ''}</span>`
+        `<span class="text-xs font-mono px-2.5 py-1 rounded-md bg-stonewash border ${d.truncated ? 'border-ochre/50 text-ochre' : 'border-rule text-inkmuted'}">${esc(d.name)}${d.chunks > 1 ? ` · ${d.chunks} parts` : ''} <span class="text-inksoft">~${fmt(d.est_tokens)} tok</span>${d.truncated ? ' · truncated' : ''}</span>`
       ).join('');
 
       document.getElementById('suggestedChips').innerHTML = currentSuggestions.map(q =>

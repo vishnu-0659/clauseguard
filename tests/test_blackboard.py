@@ -66,6 +66,19 @@ def test_gap_snippets_finds_missing_clauses() -> None:
     assert "return" in hits[0]["excerpt"].lower() or "destroy" in hits[0]["excerpt"].lower()
 
 
+def test_chunk_document_splits_long_doc_with_overlap() -> None:
+    from app.models import DocumentInput
+    from app.parsers import chunk_document
+
+    para = "Section 4.1: Standard contractual clauses and liability terms apply across all orders.\n\n"
+    long_doc = DocumentInput(name="MSA.pdf", content=para * 600)
+    parts = chunk_document(long_doc, chunk_size=24000, overlap=1200)
+    assert len(parts) >= 3
+    assert parts[0][0].startswith("Part 1/")
+    assert parts[-1][0].endswith(f"/{len(parts)}")
+    assert len(parts[0][1]) <= 24000
+
+
 def test_quote_verification_and_truncation_flag() -> None:
     from app.models import DocumentInput
     from app.parsers import MAX_CHARS_PER_DOC

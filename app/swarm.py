@@ -23,7 +23,7 @@ from app.models import (
     SourceRef,
     WorkerMeta,
 )
-from app.parsers import estimate_tokens
+from app.parsers import chunk_document, estimate_tokens
 from app.stateless import answer_stateless
 
 
@@ -99,26 +99,33 @@ Return JSON with this exact shape:
     )
 
 
-async def _extract_single_doc(
+async def _extract_chunk(
     doc: DocumentInput,
+    part_label: str,
+    chunk_text: str,
     signals_text: str,
     focus: str,
-) -> tuple[DocumentInput, dict[str, Any], Any]:
+    semaphore: asyncio.Semaphore,
+    is_chunked: bool,
+) -> tuple[DocumentInput, str, dict[str, Any], Any]:
     system_prompt = (
         "You are a precision document extraction worker in a Stateful Swarm contract auditor. "
-        "Read THIS single document ONCE and extract structured, grounded findings with exact verbatim quotes "
-        "and section/page references. Never invent text not present in the document. Return STRICT JSON."
+        "Read THIS section of the document ONCE and extract structured, grounded findings with exact verbatim quotes "
+        "and section/page references. Never invent text not present in this excerpt. Return STRICT JSON."
     )
-    user_prompt = f"""Document Name: {doc.name}
+    count_hint = "5 to 9" if is_chunked else "6 to 12"
+    part_slug = part_label.replace(" ", "").replace("/", "of")
+    stage_name = f"iter1_extract_{doc.name}" if not is_chunked else f"iter1_extract_{doc.name}_{part_slug}"
+    user_prompt = f"""Document Name: {doc.name} ({part_label})
 Document Type: {doc.doc_type}
 Audit Focus: {focus}
 
 Active Signals to address (use their IDs in addresses_signals when relevant):
 {signals_text}
 
-Document Content:
+Document Content ({part_label}):
 \"\"\"
-{doc.content}
+{chunk_text}
 \"\"\"
 
 Return JSON with this exact shape:
@@ -126,40 +133,45 @@ Return JSON with this exact shape:
   "entries": [
     {{
       "type": "observation" | "calculation" | "gap",
-      "category": "entity | notice_period | compensation | deposit | ip | non_compete | clawback | liability | ai_training | privacy | jurisdiction | return_destroy | precedent | template_blank | trap | other",
+      "category": "entity | precedence | notice_period | compensation | deposit | ip | non_compete | clawback | liability | indemnity | subprocessor | audit | ai_training | privacy | jurisdiction | return_destroy | termination | template_blank | trap | other",
       "title": "short 5-10 word headline",
-      "content": "clear factual finding grounded in this document",
+      "content": "clear factual finding grounded in this section (preserve exact qualifiers like 'without undue delay', 'suspected', '12 months prior to claim', 'EEA only', 'Agreement vs Order')",
       "severity": "critical" | "high" | "medium" | "low" | "info",
-      "section": "exact section/clause/page label",
-      "evidence": "short verbatim quote from the document (max 240 chars)",
+      "section": "exact section/clause/page label (do not prepend '§' before 'Section' or 'Clause')",
+      "evidence": "short verbatim quote from this excerpt (max 240 chars)",
       "confidence": 0.95,
       "addresses_signals": ["s1"]
     }}
   ]
 }}
-Extract 6 to 12 highest-signal entries covering EVERY major clause present: legal entities & relationship type (employee vs vendor vs partner), money/fees/penalties, notice/confidentiality durations, IP/invention assignment & ownership of copies/embodiments, reverse-engineering/analysis bans, return-or-destroy & retention rules, compelled-disclosure notice rules, oral-disclosure confirmation windows, liability caps & attorney fees (note if prevailing-party is missing), governing law/mediation/arbitration, integration/supersession clauses, unfilled template placeholders / execution formalities, and unusual traps."""
-    data, metric = await generate_json(system_prompt, user_prompt, stage=f"iter1_extract_{doc.name}")
-    return doc, data, metric
+Extract {count_hint} highest-signal entries present IN THIS PART: legal entities & relationship type, preamble/integration/supersession & incorporation of external online DPAs/SLAs, money/fees/non-refundable/auto-renewal, notice & confidentiality durations, IP/invention/embodiment assignment, reverse-engineering bans, return-or-destroy vs retention & certificate rules, breach notice triggers & deadlines, sub-processor authorization/objection/SCC options, audit rights, liability caps (note claim-lookback windows, data-loss exclusions & uncapped indemnities), termination/exit gaps (Agreement vs Order), governing law/mediation/arbitration, attorney fees, missing annexes/exhibits, and unfilled template blanks."""
+    async with semaphore:
+        data, metric = await generate_json(system_prompt, user_prompt, stage=stage_name)
+    return doc, part_label, data, metric
 
 
 async def _run_cross_doc_verifier(state: BlackboardState, focus: str) -> None:
-    bb_context = state.compact_context(max_chars=20000)
+    bb_context = state.compact_context(max_chars=32000)
     system_prompt = (
         "You are a senior contract counsel and cross_doc_verifier in a Stateful Swarm contract auditor. "
         "CRITICAL ROLE: Read ONLY the structured blackboard below (pay-once architecture — do NOT ask for raw docs). "
         "Write with crystal clarity, calm legal precision, and zero fluff — like a top partner's executive memo. "
         "Perform the explicit verification sweep catching: "
-        "(1) Direct cross-document contradictions (notice period, deposit, governing law/forum, confidentiality duration, "
-        "return-only vs return-or-destroy & retention carve-outs, data training vs ownership), "
-        "(2) Legal entity / relationship mismatches (explicitly judge whether the documents belong to ONE transaction "
-        "or appear to be separate/unrelated templates, and label potential conflicts honestly), "
-        "(3) Missing protections & hidden traps (uncapped damages, one-sided any-action attorney fees, invention/embodiment "
-        "assignment, reverse-engineering bans, compelled-disclosure notice gaps, unfilled template blanks, deed formalities, "
-        "integration/supersession clauses), "
-        "(4) Stacked financial or legal exposure (calculations) and jurisdiction-specific sanity flags "
-        "(clearly framed as 'verify with counsel', e.g., Indian Contract Act §27 non-compete enforceability, "
-        "CA Labor Code §2870 employee invention limits, GDPR Art. 28/33 conflicts). "
-        "Never conflate subtle distinctions ('return only' vs 'return or destroy', 'on request' vs 'written request'). "
+        "(1) STRUCTURAL INTEGRATION & PRECEDENCE FIRST: Does Document A supersede Document B via an entire-agreement/preamble clause, "
+        "or incorporate its OWN separate online DPA/SLA instead of Document B (leaving Document B outside the contract)? "
+        "Judge honestly whether the documents belong to ONE deal or separate/unlinked templates. "
+        "(2) Direct cross-document contradictions: governing law/forum, roles (Controller vs Processor vs Sub-processor), "
+        "data ownership vs processing/aggregated analytics, breach notice triggers & deadlines, return-only vs return-or-destroy "
+        "& retention/certificate rules (30d vs 60d), sub-processor consent (blanket vs prior written / SCC Clause 9 Option 1), "
+        "audit rights (SOC 2 vs on-site), notice period, deposit, confidentiality duration. "
+        "(3) Exit, Liability & Hidden Traps: illusory termination-for-convenience (fees still owed), Agreement-vs-Order termination "
+        "gaps on data return, 1x vs 2x vs uncapped indemnities, 12-month claim-lookback cap decay, indirect/data-loss exclusions, "
+        "one-sided any-action attorney fees, invention/embodiment assignment, reverse-engineering bans, missing annexes/exhibits, "
+        "unfilled template blanks, and drafting defects/typos. "
+        "(4) Jurisdiction-specific sanity flags (framed as 'Verify with counsel'). "
+        "CRITICAL PRECISION & REDLINE SAFETY: Never conflate subtle distinctions ('return only' vs 'return or destroy', "
+        "'on request' vs 'written request', 'suspected' vs 'confirmed'). When writing recommended_redline, "
+        "NEVER weaken existing protective triggers (e.g., do not soften 'suspected/initial detection' to 'confirming'). "
         "Cite exact supporting entry IDs in supports[], and contradicted observation IDs in contradicts[] for confidence decay. "
         "Return STRICT JSON."
     )
@@ -239,14 +251,14 @@ Include 3 to 6 rows in conflict_matrix covering the highest-impact differences. 
                     "impact": str(r.get("impact") or "")[:180],
                     "recommended_fix": str(r.get("recommended_fix") or "")[:200],
                 }
-                for r in (raw_brief.get("conflict_matrix") or [])[:7]
+                for r in (raw_brief.get("conflict_matrix") or [])[:9]
                 if isinstance(r, dict) and r.get("issue")
             ],
             "legal_sanity_notes": [str(x)[:220] for x in (raw_brief.get("legal_sanity_notes") or [])[:4] if str(x).strip()],
         }
 
     valid_ids = {e.id for e in state.entries}
-    for f in (data.get("findings") or [])[:8]:
+    for f in (data.get("findings") or [])[:10]:
         supports = [x for x in (f.get("supports") or []) if x in valid_ids]
         contradicts = [x for x in (f.get("contradicts") or []) if x in valid_ids]
         addr = list(f.get("addresses_signals") or [])
@@ -296,6 +308,13 @@ async def run_stateful_swarm(
     """Execute full live Stateful Swarm (Iter 0 -> Iter 1 parallel -> Iter 2 cross-doc verifier)."""
     session_id = uuid.uuid4().hex[:12]
     raw_tokens = sum(estimate_tokens(d.content) for d in documents)
+    doc_chunks_map: list[tuple[DocumentInput, list[tuple[str, str]]]] = []
+    total_chunks = 0
+    for d in documents:
+        parts = chunk_document(d)
+        doc_chunks_map.append((d, parts))
+        total_chunks += len(parts)
+
     state = BlackboardState(
         session_id=session_id,
         title=title,
@@ -306,9 +325,10 @@ async def run_stateful_swarm(
                 "doc_type": d.doc_type,
                 "chars": len(d.content),
                 "est_tokens": estimate_tokens(d.content),
+                "chunks": len(parts),
                 "truncated": d.truncated,
             }
-            for d in documents
+            for d, parts in doc_chunks_map
         ],
         raw_corpus_tokens=raw_tokens,
     )
@@ -316,20 +336,29 @@ async def run_stateful_swarm(
     # Iter 0: Plan before reading
     await _run_seed_planner(state, documents, focus)
 
-    # Iter 1: Parallel read-once document extraction
+    # Iter 1: Parallel read-once chunk extraction (Semaphore(4) protects free-tier burst limits)
     signals_text = "\n".join(f"- [{s.id}] ({s.priority}) {s.content}" for s in state.signals)
-    results = await asyncio.gather(
-        *[_extract_single_doc(doc, signals_text, focus) for doc in documents]
-    )
+    semaphore = asyncio.Semaphore(4)
+    tasks = []
+    for d, parts in doc_chunks_map:
+        is_chunked = len(parts) > 1
+        for part_label, chunk_text in parts[:8]:
+            tasks.append(_extract_chunk(d, part_label, chunk_text, signals_text, focus, semaphore, is_chunked))
+    results = await asyncio.gather(*tasks)
+
     valid_sig_ids = {s.id for s in state.signals}
-    for doc, data, metric in results:
+    for doc, part_label, data, metric in results:
         state.metrics.append(metric)
-        worker_id = f"extractor_{doc.name.lower().split('.')[0][:14]}"
+        slug = doc.name.lower().split(".")[0][:12]
+        worker_id = f"extractor_{slug}" if part_label == "Full Document" else f"extractor_{slug}_{part_label.replace(' ', '').replace('/', 'of').lower()}"
         for raw_e in (data.get("entries") or [])[:12]:
             content = str(raw_e.get("content") or "").strip()
             if not content:
                 continue
             addr = [sid for sid in (raw_e.get("addresses_signals") or []) if sid in valid_sig_ids]
+            sec_label = str(raw_e.get("section") or "")
+            if part_label != "Full Document" and sec_label and "part" not in sec_label.lower():
+                sec_label = f"{sec_label} ({part_label})"
             entry = state.add_entry(
                 BlackboardEntry(
                     id=state.next_entry_id(),
@@ -340,7 +369,7 @@ async def run_stateful_swarm(
                     severity=_safe_severity(raw_e.get("severity")),
                     source=SourceRef(
                         document=doc.name,
-                        section=str(raw_e.get("section") or ""),
+                        section=sec_label,
                         evidence=str(raw_e.get("evidence") or "")[:260],
                     ),
                     confidence=_safe_conf(raw_e.get("confidence"), 0.92),
@@ -354,7 +383,7 @@ async def run_stateful_swarm(
     state.snapshot(
         1,
         "Iter 1 — Extract",
-        f"{len(documents)} parallel workers read each doc once; blackboard now holds {len(state.entries)} grounded entries.",
+        f"{len(tasks)} parallel chunk worker(s) read 100% of {len(documents)} doc(s) once; blackboard now holds {len(state.entries)} grounded entries.",
     )
 
     # Iter 2: Explicit cross-document verification & contradiction sweep

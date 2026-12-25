@@ -8,12 +8,51 @@ from pypdf import PdfReader
 from app.models import DocumentInput
 
 
-MAX_CHARS_PER_DOC = 28000  # keeps free-tier LLM requests fast & reliable
+MAX_CHARS_PER_DOC = 120000  # ~30k tokens / ~45 real pages per PDF via chunked swarm workers
+DEFAULT_CHUNK_CHARS = 24000
+DEFAULT_CHUNK_OVERLAP = 1200
 
 
 def estimate_tokens(text: str) -> int:
     """Fast heuristic (~4 chars per token for English contracts)."""
     return max(1, (len(text) + 3) // 4)
+
+
+def chunk_document(
+    doc: DocumentInput,
+    chunk_size: int = DEFAULT_CHUNK_CHARS,
+    overlap: int = DEFAULT_CHUNK_OVERLAP,
+    max_chunks: int = 5,
+) -> list[tuple[str, str]]:
+    """Split a long document on paragraph/page boundaries with overlap.
+
+    Returns list of (part_label, text). Short documents return [('Full Document', content)].
+    Mirrors dl1683/irys-stateful-swarms ('Full Document (part 1)', 'part 2', ...).
+    """
+    text = doc.content
+    if len(text) <= chunk_size:
+        return [("Full Document", text)]
+
+    chunks: list[str] = []
+    start = 0
+    n = len(text)
+    while start < n and len(chunks) < max_chunks:
+        end = min(n, start + chunk_size)
+        if end < n:
+            # Prefer breaking cleanly at a paragraph or newline boundary inside the last 20%
+            window_start = start + int(chunk_size * 0.78)
+            break_at = text.rfind("\n\n", window_start, end)
+            if break_at == -1:
+                break_at = text.rfind("\n", window_start, end)
+            if break_at != -1 and break_at > start:
+                end = break_at
+        chunks.append(text[start:end].strip())
+        if end >= n:
+            break
+        start = max(start + 1, end - overlap)
+
+    total = len(chunks)
+    return [(f"Part {i}/{total}", c) for i, c in enumerate(chunks, start=1)]
 
 
 def parse_uploaded_file(filename: str, raw_bytes: bytes) -> DocumentInput:
@@ -36,7 +75,7 @@ def parse_uploaded_file(filename: str, raw_bytes: bytes) -> DocumentInput:
 
     truncated = False
     if len(content) > MAX_CHARS_PER_DOC:
-        content = content[:MAX_CHARS_PER_DOC] + "\n\n[...truncated at 28,000 chars for fast analysis...]"
+        content = content[:MAX_CHARS_PER_DOC] + "\n\n[...truncated at 120,000 chars...]"
         truncated = True
 
     return DocumentInput(

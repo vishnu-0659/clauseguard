@@ -250,13 +250,17 @@ class BlackboardState(BaseModel):
         topic_cats: set[str] = set()
         q_low = question.lower()
         topic_map = {
-            ("return", "destroy", "destruc", "retain", "backup", "copies"): "return_destroy",
+            ("return", "destroy", "destruc", "retain", "backup", "copies", "certif", "discard"): "return_destroy",
             ("govern", "law", "jurisdict", "court", "arbitrat", "mediat", "venue"): "jurisdiction",
             ("duration", "indefinit", "perpetu", "expire", "notice", "lock", "term", "years"): "notice_period",
             ("ip", "invent", "ownership", "open-source", "open source", "copyright"): "ip",
-            ("liabil", "indemn", "damage", "attorney", "cap", "penalt", "clawback", "bonus"): "liability",
+            ("liabil", "indemn", "damage", "attorney", "cap", "penalt", "clawback", "bonus", "lookback"): "liability",
             ("entity", "company", "party", "subsidiar", "mismatch"): "entity_mismatch",
-            ("train", "model", "privacy", "gdpr", "breach", "delet"): "ai_training",
+            ("preced", "supersed", "integrat", "incorporat", "order", "conflict"): "precedence",
+            ("subprocess", "sub-process", "scc", "consent", "objection"): "subprocessor",
+            ("audit", "soc 2", "soc2", "inspect"): "audit",
+            ("terminat", "convenience", "exit", "cancel", "refund"): "termination",
+            ("train", "model", "privacy", "gdpr", "breach", "delet", "incident"): "ai_training",
             ("deposit", "rent", "escalat", "paint", "refund"): "deposit",
         }
         for triggers, cat in topic_map.items():
