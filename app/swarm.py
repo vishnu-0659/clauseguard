@@ -405,9 +405,8 @@ async def query_blackboard(
         if raw_documents:
             state.verify_quotes(raw_documents)
         bb_context += "\n\n## Gap-Retrieved Targeted Clauses (added to blackboard)\n" + "\n".join(
-            f"- [{eid}] {next(x.source.document for x in state.entries if x.id == eid)}: "
-            f"{next(x.content for x in state.entries if x.id == eid)}"
-            for eid in new_gap_ids
+            f"- [{e.id}] {(e.source.document if e.source else 'Document')}: {e.content}"
+            for e in (state.entries[i] for i in range(len(state.entries) - len(new_gap_ids), len(state.entries)))
         )
     stateless_est = state.raw_corpus_tokens + 120
 

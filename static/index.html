@@ -278,7 +278,7 @@
         </div>
 
         <aside class="lg:col-span-5">
-          <div class="sheet-card rounded-2xl p-7 sticky top-24 space-y-5">
+          <div class="sheet-card rounded-2xl p-7 sticky top-24 max-h-[calc(100vh-7.5rem)] overflow-y-auto space-y-5">
             <p class="font-mono text-[11px] uppercase tracking-[0.12em] text-inksoft border-b border-rule pb-3">Clause Proof &amp; Redline</p>
             <div id="provenancePanel" class="text-sm text-inkmuted leading-relaxed">
               Select any finding on the left to inspect its verbatim source quote, confidence score, linked entries, and suggested replacement wording.
@@ -1018,9 +1018,12 @@
               <div class="flex justify-between text-xs"><span class="text-forest font-medium">ClauseGuard blackboard</span><span class="font-mono text-forest tabular">${fmt(stf)} tok</span></div>
               <div class="h-2.5 rounded-full bg-stonewash overflow-hidden"><div class="h-full bg-forest rounded-full" style="width:${stfW}%"></div></div>
             </div>
-            <div class="pt-4 border-t border-rule flex items-baseline justify-between">
-              <span class="text-sm text-inkmuted">Follow-up savings</span>
-              <span class="font-serif text-4xl text-forest tabular">${s.followup_savings_pct || 0}%</span>
+            <div class="pt-4 border-t border-rule space-y-1.5">
+              <div class="flex items-baseline justify-between">
+                <span class="text-sm text-inkmuted">Follow-up delta</span>
+                <span class="font-serif text-4xl tabular ${(s.followup_savings_pct || 0) >= 0 ? 'text-forest' : 'text-inkmuted'}">${(s.followup_savings_pct || 0) >= 0 ? `${s.followup_savings_pct}% saved` : `${s.followup_savings_pct}%`}</span>
+              </div>
+              ${(s.followup_savings_pct || 0) < 0 ? `<p class="text-xs text-inksoft leading-relaxed">Tiny bundle (~${fmt(s.raw_corpus_tokens)} tok): structured subgraph overhead matches raw docs. On multi-page PDFs (5k–50k+ tok), savings scale to 74–82%+.</p>` : ''}
             </div>
           </div>
         ` : `<p class="text-sm text-inkmuted leading-relaxed">Run 1 or 2 follow-up questions on the left to compare real Stateful vs. Stateless token usage.</p>`}

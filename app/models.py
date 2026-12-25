@@ -142,11 +142,20 @@ class BlackboardState(BaseModel):
     _signal_seq: int = 0
 
     def next_entry_id(self) -> str:
-        self._entry_seq += 1
+        # Derive next ID from existing entries so clones/cold-start rehydrations never collide
+        max_num = self._entry_seq
+        for e in self.entries:
+            if e.id.startswith("e") and e.id[1:].isdigit():
+                max_num = max(max_num, int(e.id[1:]))
+        self._entry_seq = max_num + 1
         return f"e{self._entry_seq}"
 
     def next_signal_id(self) -> str:
-        self._signal_seq += 1
+        max_num = self._signal_seq
+        for s in self.signals:
+            if s.id.startswith("s") and s.id[1:].isdigit():
+                max_num = max(max_num, int(s.id[1:]))
+        self._signal_seq = max_num + 1
         return f"s{self._signal_seq}"
 
     def add_entry(self, entry: BlackboardEntry) -> BlackboardEntry:

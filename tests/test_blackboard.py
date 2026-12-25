@@ -126,6 +126,12 @@ def test_cold_start_session_rehydration() -> None:
     assert r_cold.status_code == 200
     assert r_cold.json()["record"]["stateful_tokens"] > 0
 
+    # Also verify next_entry_id stays monotonic after model_validate clone (no e1 collision!)
+    cloned = BlackboardState.model_validate(state_dump)
+    next_id = cloned.next_entry_id()
+    existing_ids = {e["id"] for e in state_dump["entries"]}
+    assert next_id not in existing_ids
+
     r_neg = client.post(
         "/api/negotiate",
         json={
