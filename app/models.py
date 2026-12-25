@@ -24,6 +24,17 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def fmt_section(section: str) -> str:
+    """Format section labels cleanly without double prefixes like '§Section 11'."""
+    s = (section or "").strip()
+    if not s:
+        return ""
+    low = s.lower()
+    if s.startswith("§") or low.startswith(("section", "clause", "page", "entire", "header", "annex", "article", "recital", "part", "targeted")):
+        return s
+    return f"§{s}"
+
+
 class DocumentInput(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     content: str = Field(..., min_length=1)
@@ -185,7 +196,8 @@ class BlackboardState(BaseModel):
         for e in self.entries:
             src = ""
             if e.source:
-                src = f" | src={e.source.document} §{e.source.section}"
+                sec = fmt_section(e.source.section)
+                src = f" | src={e.source.document}{(' ' + sec) if sec else ''}"
                 if e.source.evidence:
                     quote = e.source.evidence[:200].replace("\n", " ")
                     src += f' "{quote}"'
@@ -279,7 +291,8 @@ class BlackboardState(BaseModel):
         lines = [f"# BLACKBOARD SUBGRAPH ({len(chosen_ids)}/{len(self.entries)} entries) — {self.title}"]
         for eid in chosen_ids:
             e = by_id[eid]
-            src = f"{e.source.document} §{e.source.section}" if e.source else ""
+            sec = fmt_section(e.source.section) if e.source else ""
+            src = f"{e.source.document}{(' ' + sec) if sec else ''}" if e.source else ""
             lines.append(
                 f"- [{e.id}] ({e.category}/{e.severity}, conf={e.confidence:.2f}, {src}): {e.title} — {e.content}"
             )

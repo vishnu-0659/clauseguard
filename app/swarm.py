@@ -137,7 +137,7 @@ Return JSON with this exact shape:
     }}
   ]
 }}
-Extract 6 to 12 highest-signal entries covering EVERY major clause present: legal entities & relationship type (employee vs vendor vs partner), money/fees/penalties, notice/confidentiality durations, IP/invention assignment, return-or-destroy & retention rules, liability caps & attorney fees, governing law/mediation/arbitration, integration/supersession clauses, unfilled template placeholders, and unusual traps."""
+Extract 6 to 12 highest-signal entries covering EVERY major clause present: legal entities & relationship type (employee vs vendor vs partner), money/fees/penalties, notice/confidentiality durations, IP/invention assignment & ownership of copies/embodiments, reverse-engineering/analysis bans, return-or-destroy & retention rules, compelled-disclosure notice rules, oral-disclosure confirmation windows, liability caps & attorney fees (note if prevailing-party is missing), governing law/mediation/arbitration, integration/supersession clauses, unfilled template placeholders / execution formalities, and unusual traps."""
     data, metric = await generate_json(system_prompt, user_prompt, stage=f"iter1_extract_{doc.name}")
     return doc, data, metric
 
@@ -168,9 +168,9 @@ Return JSON with this exact shape:
       "title": "punchy headline starting with CONTRADICTION / ENTITY MISMATCH / MISSING / etc.",
       "content": "exact explanation of why these entries conflict or create hidden risk",
       "severity": "critical" | "high" | "medium",
-      "doc_pair": "DocA.txt ↔ DocB.txt",
-      "section_pair": "§X vs §Y",
-      "evidence": "compact side-by-side comparison quote (e.g. 'Term A ≠ Term B')",
+      "doc_pair": "include ALL conflicting doc names separated by ' ↔ '",
+      "section_pair": "Section X vs Clause Y (do not prepend '§' before 'Section' or 'Clause')",
+      "evidence": "copy SHORT VERBATIM quotes straight from the supporting entries separated by ' ≠ ' (never paraphrase summaries or write meta-labels inside quotes)",
       "confidence": 0.96,
       "supports": ["e2", "e5"],
       "contradicts": ["e2"],
@@ -390,6 +390,9 @@ async def query_blackboard(
     system_prompt = (
         "You are a precision contract audit assistant querying a PERSISTENT, PROVENANCE-TRACKED BLACKBOARD "
         "(plus any compact gap-retrieved clauses shown below — you do NOT re-read full raw documents). "
+        "CRITICAL PRECISION RULE: Never conflate subtle differences between documents — preserve exact wording "
+        "distinctions (e.g., 'return only' vs 'return or destroy', 'on request' vs 'on written request', "
+        "'non-exclusive courts' vs 'mandatory mediation', 'any action' vs 'prevailing party'). "
         "Answer clearly in short bullet points grouped by topic. Cite individual entry IDs like [e12] [e19] "
         "(separate brackets per ID). If the user asks what clauses to align or fix, include crisp proposed "
         "redline language (e.g., 30-day window, backup carve-outs, precedence clause). If a fact is truly "

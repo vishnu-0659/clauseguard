@@ -67,6 +67,20 @@ Measured head-to-head on **3 real public legal PDFs** (coherent employment + NDA
 
 *(A separate 13-page bundle totaling `7,737` raw tokens measured **−82.4%** follow-up tokens: `2,647` vs `15,049`.)*
 
+### Honest 3-Way Comparison (Same 3 Real PDFs, Same 2 Prompts)
+
+| Dimension | ChatGPT (Stateless) | Irys One (`Thorough`) | **ClauseGuard (Open-Source MIT)** |
+| --- | --- | --- | --- |
+| **Access / Cost** | Subscription | `$299/mo` (proprietary Legal OS) | **Free / self-host · ~$0.0027/audit** |
+| **Initial Audit Speed** | Fast prose | `0:42` (`Sources (23)`) | **~13.6s (`24` typed entries)** |
+| **Follow-Up Token Cost** | Full re-read every turn | Proprietary (no meter) | **−71.2% to −73.6% measured** (`1.4s`) |
+| **All 5 Core Conflicts** *(gov. law, duration, return/destroy, entity mismatch, IP/fees/blanks)* | Caught | Caught (deepest granular sweep) | **Caught** |
+| **Auto Quote Verification** | Raw citation quirks | Right panel showed `0 facts` (UI bug) | **`19/23` auto-verified (`19/19` Iter 1 exact)** |
+| **Drop-in Redlines + Pushback Email** | Good redlines | Conceptual guidance only | **Drop-in clauses + 1-click 7-pt email** |
+| **Exportable Audit Artifact** | Copy/paste chat | Workspace only | **Typed Blackboard JSON + Markdown** |
+
+*Credit where due:* Irys One (`Thorough`) caught finer secondary subclauses (e.g. `§6(a)` embodiments, `§4` reverse engineering, `cl. 5` compelled-disclosure notice) — ClauseGuard focuses on transparent, ultra-cheap, auditable statefulness anyone can fork and run locally.
+
 ### Reproduce It Yourself
 
 ```powershell

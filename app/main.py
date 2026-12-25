@@ -44,7 +44,7 @@ STATIC_DIR = ROOT_DIR / "static"
 app = FastAPI(
     title="ClauseGuard API",
     description="Multi-document contract contradiction & trap hunter built on Stateful Swarms.",
-    version="0.2.0",
+    version="0.2.1",
 )
 
 app.add_middleware(
@@ -146,7 +146,7 @@ async def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "app": "ClauseGuard",
-        "version": "0.2.0",
+        "version": "0.2.1",
         "live_mode_available": has_live_provider(),
         "providers": configured_providers(),
         "active_sessions": len(SESSIONS),
