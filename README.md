@@ -44,7 +44,7 @@ flowchart LR
 ```
 
 ### Key Features
-- **4-Iteration Stateful Swarm** (`app/swarm.py`) powered by **Gemini Flash** (`gemini-3.5-flash-lite`) with automatic **Groq** (`openai/gpt-oss-120b` → `qwen/qwen3.8-27b`) fallback and hardened JSON auto-repair.
+- **4-Iteration Chunked Stateful Swarm** (`app/swarm.py`) — splits long PDFs on paragraph boundaries with `1,200`-char overlap (up to `120,000` chars/doc, zero truncation!) and runs parallel `Iter 1` workers on **Gemini Flash** (`gemini-3.5-flash-lite`) with automatic **Groq** (`openai/gpt-oss-120b` → `qwen/qwen3.8-27b`) fallback and hardened JSON auto-repair.
 - **Zero-LLM Verbatim Quote Check** (`verify_quotes`) — catches paraphrased or hallucinated quotes transparently right on every card.
 - **Serverless Cold-Start Resilience** — client snapshot rehydration prevents `404 Session not found` across Vercel Lambda recycles; JSON/Markdown exports also work client-side.
 - **Quota & Privacy Hygiene** — per-IP rate limiting + 1-hour live sample TTL cache (with `Re-run Fresh`), **4 MB total upload cap**, truncation warnings past `28,000` chars/doc, and **zero disk/database storage** (in-memory only).
@@ -53,9 +53,28 @@ flowchart LR
 
 ---
 
-## Verified Live Benchmark (`scripts/benchmark.py`)
+## Verified Live Benchmarks (`scripts/benchmark.py`)
 
-Measured head-to-head on **3 real public legal PDFs** (coherent employment + NDA bundle, 9 pages, `4,961` raw tokens: `pepperdine_offer.pdf` + `gov_uk_nda.pdf` + `douglas_nda.pdf`) using `gemini-3.5-flash-lite`:
+### 1. Heavy 21-Page Enterprise Bundle — **−88.8% Follow-Up Tokens (Live Measured!)**
+`model_n_saas.pdf` (10p, 3 chunks, `51,561` chars) + `bmc_dpa.pdf` (11p, 2 chunks, `43,188` chars) = **`23,688` raw tokens**, **0% truncation**, pure `gemini-3.5-flash-lite`:
+
+| Metric | Stateless Re-Read (Live) | **ClauseGuard v4.0** | Difference |
+| --- | ---: | ---: | ---: |
+| **One-time ingest** (37 entries, 3 conflicts, 15 crit/high) | — | `41,252` tok (**$0.00674**) | Pay once |
+| **Auto quote verification** (zero-LLM check) | — | **`36 / 36` exact verbatim (100%)** | Zero hallucinations |
+| **Prompt 2 Follow-up** (breach notice, deletion, liability caps) | `22,993` tok (`6.49s`) | **`2,580` tok (`5.70s`, 9 cites)** | **−88.8% tokens · faster** |
+
+### 2. 4-Way Real-World Comparison *(Honest Assessment)*
+
+| System | Access / Cost | Strengths | Gaps vs. Others |
+| --- | --- | --- | --- |
+| **Claude Sonnet 5.6 (High)** | Frontier plan | Deepest legal reasoning, caught `"distribution"` typo, 12-mo claim-lookback decay & web-searched external InfoSec link | Long chat wall; re-reads full corpus on follow-ups |
+| **Irys One (`Thorough`)** | `$299/mo` Legal OS | Finest granular subclause sweep on NDAs | Right sidebar showed `0 facts`; proprietary |
+| **ChatGPT** | Subscription | Smooth prose & strong redline phrasing | Unstructured chat; raw citation tag leaks |
+| **ClauseGuard v4.0 (MIT)** | **Free / ~$0.0067 per 21p** | **Matched `Do Not Sign` verdict, CA vs France law, 1x/2x vs uncapped breach remediation, 60d vs 30d + certificate, Precedence clash; `36/36` verified quotes; −88.8% live follow-up tokens; Executive Brief + Redline Drawer + Email** | Does not fetch external web URLs |
+
+### 3. Coherent 9-Page Employment + NDA Bundle (`scripts/benchmark.py`)
+`pepperdine_offer.pdf` + `gov_uk_nda.pdf` + `douglas_nda.pdf` (9 pages, `4,961` raw tokens, `gemini-3.5-flash-lite`):
 
 | Metric | Stateless Re-Read | **ClauseGuard Stateful Blackboard** | Difference |
 | --- | ---: | ---: | ---: |
@@ -64,22 +83,6 @@ Measured head-to-head on **3 real public legal PDFs** (coherent employment + NDA
 | **Follow-up #1** (gov. law, duration, return-or-destroy) | `5,010` tok (`2.93s`) | **`1,328` tok (`3.35s`, 9 cites)** | **−73.5% tokens** |
 | **Follow-up #2** (liability, IP assignment, template blanks) | `5,117` tok (`3.35s`) | **`1,344` tok (`2.00s`, 10 cites)** | **−73.7% tokens** |
 | **Combined follow-ups (Q1 + Q2)** | **`10,127` tok** | **`2,672` tok** | **−73.6% tokens** |
-
-*(A separate 13-page bundle totaling `7,737` raw tokens measured **−82.4%** follow-up tokens: `2,647` vs `15,049`.)*
-
-### Honest 3-Way Comparison (Same 3 Real PDFs, Same 2 Prompts)
-
-| Dimension | ChatGPT (Stateless) | Irys One (`Thorough`) | **ClauseGuard (Open-Source MIT)** |
-| --- | --- | --- | --- |
-| **Access / Cost** | Subscription | `$299/mo` (proprietary Legal OS) | **Free / self-host · ~$0.0027/audit** |
-| **Initial Audit Speed** | Fast prose | `0:42` (`Sources (23)`) | **~13.6s (`24` typed entries)** |
-| **Follow-Up Token Cost** | Full re-read every turn | Proprietary (no meter) | **−71.2% to −73.6% measured** (`1.4s`) |
-| **All 5 Core Conflicts** *(gov. law, duration, return/destroy, entity mismatch, IP/fees/blanks)* | Caught | Caught (deepest granular sweep) | **Caught** |
-| **Auto Quote Verification** | Raw citation quirks | Right panel showed `0 facts` (UI bug) | **`19/23` auto-verified (`19/19` Iter 1 exact)** |
-| **Drop-in Redlines + Pushback Email** | Good redlines | Conceptual guidance only | **Drop-in clauses + 1-click 7-pt email** |
-| **Exportable Audit Artifact** | Copy/paste chat | Workspace only | **Typed Blackboard JSON + Markdown** |
-
-*Credit where due:* Irys One (`Thorough`) caught finer secondary subclauses (e.g. `§6(a)` embodiments, `§4` reverse engineering, `cl. 5` compelled-disclosure notice) — ClauseGuard focuses on transparent, ultra-cheap, auditable statefulness anyone can fork and run locally.
 
 ### Reproduce It Yourself
 
