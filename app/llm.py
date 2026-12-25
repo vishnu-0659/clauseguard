@@ -32,15 +32,23 @@ def est_cost(model: str, prompt_tokens: int, completion_tokens: int) -> float:
     return round((prompt_tokens * in_rate + completion_tokens * out_rate) / 1_000_000, 6)
 
 
+def _gemini_key() -> str:
+    return os.getenv("GEMINI_API_KEY") or os.getenv("GEMINI_KEY") or ""
+
+
+def _groq_key() -> str:
+    return os.getenv("GROQ_API_KEY") or os.getenv("GROQ_KEY") or ""
+
+
 def has_live_provider() -> bool:
-    return bool(os.getenv("GEMINI_API_KEY") or os.getenv("GROQ_API_KEY"))
+    return bool(_gemini_key() or _groq_key())
 
 
 def configured_providers() -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
-    if os.getenv("GEMINI_API_KEY"):
+    if _gemini_key():
         out.append({"provider": "gemini", "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")})
-    if os.getenv("GROQ_API_KEY"):
+    if _groq_key():
         out.append({"provider": "groq", "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")})
     if os.getenv("IRYS_API_KEY"):
         out.append({"provider": "irys", "model": "irys-long-context"})
@@ -82,7 +90,7 @@ async def _call_gemini(
     temperature: float,
     stage: str,
 ) -> tuple[str, CallMetric]:
-    api_key = os.environ["GEMINI_API_KEY"]
+    api_key = _gemini_key()
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
@@ -137,7 +145,7 @@ async def _call_groq(
     stage: str,
     model_override: str | None = None,
 ) -> tuple[str, CallMetric]:
-    api_key = os.environ["GROQ_API_KEY"]
+    api_key = _groq_key()
     model = model_override or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     url = "https://api.groq.com/openai/v1/chat/completions"
 
@@ -195,7 +203,7 @@ async def generate_text(
     import asyncio
 
     errors: list[str] = []
-    if os.getenv("GEMINI_API_KEY"):
+    if _gemini_key():
         for attempt in range(2):
             try:
                 return await _call_gemini(system_prompt, user_prompt, json_mode, temperature, stage)
@@ -203,7 +211,7 @@ async def generate_text(
                 errors.append(f"gemini[{attempt+1}]: {str(exc)[:140]}")
                 if attempt == 0:
                     await asyncio.sleep(0.8)
-    if os.getenv("GROQ_API_KEY"):
+    if _groq_key():
         primary_groq = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
         fallback_models = [primary_groq]
         if primary_groq != "qwen/qwen3.8-27b":
@@ -245,7 +253,7 @@ async def generate_json(
         except (ValueError, json.JSONDecodeError) as exc:
             last_err = exc
             # On final retry, force Groq's strict JSON mode directly if available
-            if attempt == 1 and os.getenv("GROQ_API_KEY"):
+            if attempt == 1 and _groq_key():
                 try:
                     raw, metric = await _call_groq(
                         safe_sys, user_prompt, True, 0.0, stage, model_override="openai/gpt-oss-120b"
