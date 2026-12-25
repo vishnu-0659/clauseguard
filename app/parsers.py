@@ -34,10 +34,17 @@ def parse_uploaded_file(filename: str, raw_bytes: bytes) -> DocumentInput:
     else:
         raise ValueError(f"Unsupported file type for '{filename}'. Upload PDF, TXT, or MD files.")
 
+    truncated = False
     if len(content) > MAX_CHARS_PER_DOC:
-        content = content[:MAX_CHARS_PER_DOC] + "\n\n[...truncated at 28,000 chars for sprint demo speed...]"
+        content = content[:MAX_CHARS_PER_DOC] + "\n\n[...truncated at 28,000 chars for fast analysis...]"
+        truncated = True
 
-    return DocumentInput(name=filename, content=content, doc_type=_guess_doc_type(filename))
+    return DocumentInput(
+        name=filename,
+        content=content,
+        doc_type=_guess_doc_type(filename),
+        truncated=truncated,
+    )
 
 
 def _guess_doc_type(filename: str) -> str:

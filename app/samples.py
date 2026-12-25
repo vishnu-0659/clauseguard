@@ -286,6 +286,7 @@ def build_demo_trace(sample_id: str, session_id: str) -> BlackboardState:
     else:
         _populate_saas_demo(state)
 
+    state.verify_quotes(docs)
     state.summary = state.compute_totals()
     return state
 
@@ -471,11 +472,11 @@ def _populate_startup_demo(state: BlackboardState) -> None:
     state.snapshot(2, "Iter 2 — Verify", "cross_doc_verifier flagged 2 contradictions/mismatches, 1 missing protection, decayed contradicted confidences, resolved all 4 signals.")
 
     state.metrics = [
-        CallMetric(stage="iter0_seed_planner", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=410, completion_tokens=195, total_tokens=605, latency_ms=820, est_cost_usd=0.00061),
-        CallMetric(stage="iter1_extract_offer", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=520, completion_tokens=280, total_tokens=800, latency_ms=1120, est_cost_usd=0.000856),
-        CallMetric(stage="iter1_extract_nda", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=560, completion_tokens=310, total_tokens=870, latency_ms=1210, est_cost_usd=0.000943),
-        CallMetric(stage="iter1_extract_handbook", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=590, completion_tokens=325, total_tokens=915, latency_ms=1280, est_cost_usd=0.00099),
-        CallMetric(stage="iter2_cross_doc_verifier", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=890, completion_tokens=420, total_tokens=1310, latency_ms=1640, est_cost_usd=0.001317),
+        CallMetric(stage="iter0_seed_planner", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=410, completion_tokens=195, total_tokens=605, latency_ms=820, est_cost_usd=0.00061),
+        CallMetric(stage="iter1_extract_offer", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=520, completion_tokens=280, total_tokens=800, latency_ms=1120, est_cost_usd=0.000856),
+        CallMetric(stage="iter1_extract_nda", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=560, completion_tokens=310, total_tokens=870, latency_ms=1210, est_cost_usd=0.000943),
+        CallMetric(stage="iter1_extract_handbook", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=590, completion_tokens=325, total_tokens=915, latency_ms=1280, est_cost_usd=0.00099),
+        CallMetric(stage="iter2_cross_doc_verifier", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=890, completion_tokens=420, total_tokens=1310, latency_ms=1640, est_cost_usd=0.001317),
     ]
 
 
@@ -572,10 +573,10 @@ def _populate_rental_demo(state: BlackboardState) -> None:
     state.snapshot(2, "Iter 2 — Verify", "cross_doc_verifier flagged 2 major contradiction sets + ₹80k guaranteed deduction trap.")
 
     state.metrics = [
-        CallMetric(stage="iter0_seed_planner", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=340, completion_tokens=160, total_tokens=500, latency_ms=710, est_cost_usd=0.000502),
-        CallMetric(stage="iter1_extract_lease", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=430, completion_tokens=220, total_tokens=650, latency_ms=920, est_cost_usd=0.000679),
-        CallMetric(stage="iter1_extract_rules", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=460, completion_tokens=250, total_tokens=710, latency_ms=980, est_cost_usd=0.000763),
-        CallMetric(stage="iter2_cross_doc_verifier", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=640, completion_tokens=330, total_tokens=970, latency_ms=1350, est_cost_usd=0.001017),
+        CallMetric(stage="iter0_seed_planner", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=340, completion_tokens=160, total_tokens=500, latency_ms=710, est_cost_usd=0.000502),
+        CallMetric(stage="iter1_extract_lease", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=430, completion_tokens=220, total_tokens=650, latency_ms=920, est_cost_usd=0.000679),
+        CallMetric(stage="iter1_extract_rules", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=460, completion_tokens=250, total_tokens=710, latency_ms=980, est_cost_usd=0.000763),
+        CallMetric(stage="iter2_cross_doc_verifier", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=640, completion_tokens=330, total_tokens=970, latency_ms=1350, est_cost_usd=0.001017),
     ]
 
 
@@ -655,9 +656,9 @@ def _populate_saas_demo(state: BlackboardState) -> None:
     state.snapshot(2, "Iter 2 — Verify", "cross_doc_verifier caught AI-training vs DPA conflict, jurisdiction mismatch, and $100 breach liability cap.")
 
     state.metrics = [
-        CallMetric(stage="iter0_seed_planner", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=360, completion_tokens=165, total_tokens=525, latency_ms=730, est_cost_usd=0.000521),
-        CallMetric(stage="iter1_extract_tos", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=420, completion_tokens=210, total_tokens=630, latency_ms=890, est_cost_usd=0.000651),
-        CallMetric(stage="iter1_extract_privacy", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=440, completion_tokens=225, total_tokens=665, latency_ms=940, est_cost_usd=0.000695),
-        CallMetric(stage="iter1_extract_dpa", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=400, completion_tokens=200, total_tokens=600, latency_ms=860, est_cost_usd=0.00062),
-        CallMetric(stage="iter2_cross_doc_verifier", provider="demo_trace", model="gemini-2.5-flash (sample)", prompt_tokens=720, completion_tokens=340, total_tokens=1060, latency_ms=1420, est_cost_usd=0.001066),
+        CallMetric(stage="iter0_seed_planner", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=360, completion_tokens=165, total_tokens=525, latency_ms=730, est_cost_usd=0.000521),
+        CallMetric(stage="iter1_extract_tos", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=420, completion_tokens=210, total_tokens=630, latency_ms=890, est_cost_usd=0.000651),
+        CallMetric(stage="iter1_extract_privacy", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=440, completion_tokens=225, total_tokens=665, latency_ms=940, est_cost_usd=0.000695),
+        CallMetric(stage="iter1_extract_dpa", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=400, completion_tokens=200, total_tokens=600, latency_ms=860, est_cost_usd=0.00062),
+        CallMetric(stage="iter2_cross_doc_verifier", provider="demo_trace", model="gemini-3.5-flash-lite (sample trace)", prompt_tokens=720, completion_tokens=340, total_tokens=1060, latency_ms=1420, est_cost_usd=0.001066),
     ]

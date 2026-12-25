@@ -105,7 +105,7 @@ async def _call_gemini(
     }
 
     t0 = time.perf_counter()
-    async with httpx.AsyncClient(timeout=60.0) as client:
+    async with httpx.AsyncClient(timeout=28.0) as client:
         resp = await client.post(
             url,
             headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
@@ -162,7 +162,7 @@ async def _call_groq(
         payload["response_format"] = {"type": "json_object"}
 
     t0 = time.perf_counter()
-    async with httpx.AsyncClient(timeout=60.0) as client:
+    async with httpx.AsyncClient(timeout=28.0) as client:
         resp = await client.post(
             url,
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},

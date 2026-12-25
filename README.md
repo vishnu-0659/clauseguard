@@ -2,11 +2,14 @@
 
 **Multi-document contract contradiction & trap hunter — built on [Stateful Swarms](https://github.com/dl1683/irys-stateful-swarms).**
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-emerald.svg)](https://clauseguard-dun-five.vercel.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-indigo.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-blue.svg)](pyproject.toml)
 [![Built on Stateful Swarms](https://img.shields.io/badge/Architecture-Stateful%20Swarms-rose.svg)](https://github.com/dl1683/irys-stateful-swarms)
 
-> Most AI contract tools re-read every PDF on every question and miss contradictions buried across separate files. **ClauseGuard** reads your documents **once** into a persistent, typed, provenance-tracked **Blackboard**, runs an explicit cross-document verification sweep, decays confidence on contradicted clauses, cuts follow-up token usage, and drafts your ready-to-send pushback email.
+**Live App:** [clauseguard-dun-five.vercel.app](https://clauseguard-dun-five.vercel.app) · **Repo:** [github.com/vishnu-0659/clauseguard](https://github.com/vishnu-0659/clauseguard)
+
+> Most AI contract tools re-read every PDF on every question and miss contradictions buried across separate files. **ClauseGuard** reads your documents **once** into a persistent, typed, provenance-tracked **Blackboard**, runs an explicit cross-document verification sweep, deterministically verifies verbatim quotes against source docs, decays confidence on contradicted clauses, cuts follow-up token usage by **~74–82%**, and drafts your ready-to-send pushback email.
 
 Built for **IRYS Presents Prove & Build — Challenge 02 (`Build & Contribute`)**.
 
@@ -23,48 +26,58 @@ The nastiest traps hide **between** files:
 
 ## Architecture (Built on `dl1683/irys-stateful-swarms`)
 
-ClauseGuard mirrors the typed blackboard pattern from `ant-irys` (`strategy`, `observation`, `calculation`, `analysis`, `gap`, `signals`, verbatim `source` provenance, `supports[]` / `contradicts[]`) and **explicitly addresses the near-miss verification gap** documented in the `irys-stateful-swarms` failure analysis:
+ClauseGuard mirrors the typed blackboard pattern from `ant-irys` (`strategy`, `observation`, `calculation`, `analysis`, `gap`, `signals`, verbatim `source` provenance, `supports[]` / `contradicts[]`) and adds **three production hardening layers**:
+1. **Explicit Cross-Document Verification Pass** (`Iter 2`) — directly addresses the near-miss verification gap documented in the `irys-stateful-swarms` failure analysis.
+2. **Zero-LLM Quote Verification** — programmatically checks every extracted quote against source text and tags each finding `✓ Quote Verified`, `~ Partial`, or `! Check Source`.
+3. **Gap-Triggered Targeted Retrieval** (`Iter 3`) — if a follow-up asks about a clause absent from the selected subgraph (e.g., `return-or-destroy`), pulls only compact ±200-char clause windows and caches them onto the blackboard instead of re-reading full PDFs.
 
 ```mermaid
 flowchart LR
     D["Docs (1–6 PDF/TXT/MD)"] --> I0["Iter 0: seed_planner<br/>Strategy + Signals"]
     I0 --> I1["Iter 1: Parallel Extractors<br/>Read ONCE → Grounded Observations"]
     I1 --> BB[("Persistent Typed Blackboard<br/>Provenance + Confidence")]
-    BB --> I2["Iter 2: cross_doc_verifier<br/>Contradictions + Entity Mismatches<br/>+ Confidence Decay"]
+    BB --> I2["Iter 2: cross_doc_verifier<br/>Contradictions + Entity Mismatches<br/>+ Confidence Decay + Quote Check"]
     I2 --> BB
-    BB --> Q["Iter 3: Cheap Follow-Up Q&A<br/>(no raw doc re-read!)"]
+    BB --> Q["Iter 3: Subgraph Q&A<br/>+ Gap-Triggered Snippet Fetch"]
     BB --> N["Negotiation Email & Redlines<br/>Cited to exact clauses"]
     BB --> E["Export: JSON / Markdown"]
 ```
 
 ### Key Features
-- **4-Iteration Stateful Swarm** (`app/swarm.py`) powered by **Gemini Flash** with automatic **Groq** fallback (zero heavy SDKs — fast `httpx` calls).
-- **Explicit Cross-Document Verification Pass** — reads **only the structured blackboard** to detect conflicting clauses, entity mismatches, missing protections, and stacked exit costs, applying **confidence decay** to contradicted observations.
-- **Provenance Inspector** — click any finding to view verbatim quotes, document/section refs, worker ID, iteration, confidence decay, and clickable `supports` / `contradicts` links.
-- **Honest "Pay-Once Proof" Meter** — measures real tokens, latency, and estimated cost for Stateful Blackboard vs. Stateless Re-Read baseline (with an optional live head-to-head Stateless checkbox on every follow-up question).
+- **4-Iteration Stateful Swarm** (`app/swarm.py`) powered by **Gemini Flash** (`gemini-3.5-flash-lite`) with automatic **Groq** (`openai/gpt-oss-120b` → `qwen/qwen3.8-27b`) fallback and hardened JSON auto-repair.
+- **Zero-LLM Verbatim Quote Check** (`verify_quotes`) — catches paraphrased or hallucinated quotes transparently right on every card.
+- **Serverless Cold-Start Resilience** — client snapshot rehydration prevents `404 Session not found` across Vercel Lambda recycles; JSON/Markdown exports also work client-side.
+- **Quota & Privacy Hygiene** — per-IP rate limiting + 1-hour live sample TTL cache (with `Re-run Fresh`), **4 MB total upload cap**, truncation warnings past `28,000` chars/doc, and **zero disk/database storage** (in-memory only).
 - **3 One-Click Sample Packs** — Startup Offer + NDA + Handbook, Indian Rental Lease + Addendum, and AI SaaS ToS + Privacy Policy + DPA.
-- **Actionable Output** — drafts a ready-to-send collaborative/firm/concise pushback email citing exact clauses.
 - **Transparent Demo Mode** — if no API key is set locally, sample packs replay clearly labeled `demo_trace` traces through the real typed Blackboard state machine.
 
 ---
 
 ## Verified Live Benchmark (`scripts/benchmark.py`)
 
-Measured head-to-head on **3 real public legal PDFs** (13 pages, `7,737` raw tokens: `cleartax_rental.pdf` + `consumer_gov_lease.pdf` + `douglas_nda.pdf`) using `gemini-3.5-flash-lite`:
+Measured head-to-head on **3 real public legal PDFs** (coherent employment + NDA bundle, 9 pages, `4,961` raw tokens: `pepperdine_offer.pdf` + `gov_uk_nda.pdf` + `douglas_nda.pdf`) using `gemini-3.5-flash-lite`:
 
 | Metric | Stateless Re-Read | **ClauseGuard Stateful Blackboard** | Difference |
 | --- | ---: | ---: | ---: |
-| **One-time ingest** (24 typed entries, 14 critical/high) | — | `16,306` tok (**$0.00296**) | Pay once |
-| **Follow-up #1** (governing law, duration, return-or-destroy) | `7,408` tok (`2.32s`) | **`1,133` tok (`1.84s`, 8 cites)** | **−84.7% tokens** |
-| **Follow-up #2** (liability, IP assignment, template blanks) | `7,641` tok (`4.29s`) | **`1,514` tok (`2.56s`, 11 cites)** | **−80.2% tokens** |
-| **Combined follow-ups (Q1 + Q2)** | `15,049` tok | **`2,647` tok** | **−82.4% tokens** |
+| **One-time ingest** (24 typed entries, 2 conflicts, 14 crit/high) | — | `13,725` tok (**$0.00269**) | Pay once |
+| **Auto quote verification** (zero-LLM check) | — | **`14/23` exact verbatim** (rest flagged `partial`/`check`) | Transparent proof |
+| **Follow-up #1** (gov. law, duration, return-or-destroy) | `5,010` tok (`2.93s`) | **`1,328` tok (`3.35s`, 9 cites)** | **−73.5% tokens** |
+| **Follow-up #2** (liability, IP assignment, template blanks) | `5,117` tok (`3.35s`) | **`1,344` tok (`2.00s`, 10 cites)** | **−73.7% tokens** |
+| **Combined follow-ups (Q1 + Q2)** | **`10,127` tok** | **`2,672` tok** | **−73.6% tokens** |
 
-*Reproduce it yourself:*
+*(A separate 13-page bundle totaling `7,737` raw tokens measured **−82.4%** follow-up tokens: `2,647` vs `15,049`.)*
+
+### Reproduce It Yourself
+
 ```powershell
-python scripts/benchmark.py                          # 3 built-in sample packs
-python scripts/benchmark.py --pdf-dir path/to/pdfs   # your own PDF bundle
+# 3 built-in sample packs
+python scripts/benchmark.py
+
+# Explicit coherent PDF bundle
+python scripts/benchmark.py --files path/to/offer.pdf path/to/nda1.pdf path/to/nda2.pdf --label "Offer + NDAs"
 ```
-*Honest note: on tiny 1-page docs (~1k tokens), initial blackboard build costs more than 1 query. On real multi-page bundles (7k–50k+ tokens), follow-up savings jump to 80–95%+ and total cumulative tokens break even by question 2–3.*
+
+*Honest note: on tiny 1-page docs (~1k tokens), initial blackboard build costs more than a single stateless query. On real multi-page bundles (5k–50k+ tokens), follow-up savings scale to 74–90%+ and cumulative tokens break even within 2–4 questions.*
 
 ---
 
@@ -86,18 +99,18 @@ uv run uvicorn app.main:app --reload
 # Open http://localhost:8000
 ```
 
-### Run Tests
+### Run Tests (7/7 Passing)
 
 ```powershell
 uv pip install pytest
-uv run pytest
+uv run pytest -v
 ```
 
 ### Deploy on Vercel
 
 This repo ships with `api/index.py` and `vercel.json` pre-configured for Vercel Python serverless.
 1. Import this repo in Vercel.
-2. Add `GEMINI_API_KEY` (and optionally `GROQ_API_KEY`) in **Project Settings → Environment Variables**.
+2. Add `GEMINI_API_KEY` (and optionally `GROQ_API_KEY`) in **Project Settings → Environment Variables**. *(Also accepts `GEMINI_KEY` / `GROQ_KEY` aliases.)*
 3. Deploy.
 
 ---
@@ -106,11 +119,11 @@ This repo ships with `api/index.py` and `vercel.json` pre-configured for Vercel 
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `GEMINI_API_KEY` | For live mode | — | Free key from [Google AI Studio](https://aistudio.google.com/apikey) |
+| `GEMINI_API_KEY` *(or `GEMINI_KEY`)* | For live mode | — | Free key from [Google AI Studio](https://aistudio.google.com/apikey) |
 | `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Gemini model ID |
-| `GROQ_API_KEY` | Fallback | — | Free key from [Groq Console](https://console.groq.com/keys) |
+| `GROQ_API_KEY` *(or `GROQ_KEY`)* | Fallback | — | Free key from [Groq Console](https://console.groq.com/keys) |
 | `GROQ_MODEL` | No | `openai/gpt-oss-120b` | Groq fallback model ID |
-| `IRYS_API_KEY` | Optional | — | Optional Irys Long-Context API hook for benchmarking |
+| `IRYS_API_KEY` | Optional | — | Optional future Irys API hook |
 
 ---
 

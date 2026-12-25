@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 EntryType = Literal["strategy", "observation", "calculation", "analysis", "gap"]
 SignalStatus = Literal["open", "addressed", "expired"]
 Severity = Literal["critical", "high", "medium", "low", "info"]
+QuoteStatus = Literal["verified", "partial", "unverified", "derived"]
 
 
 def utc_now_iso() -> str:
@@ -27,6 +28,7 @@ class DocumentInput(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     content: str = Field(..., min_length=1)
     doc_type: str = Field(default="contract", max_length=60)
+    truncated: bool = False
 
 
 class SourceRef(BaseModel):
@@ -55,6 +57,8 @@ class BlackboardEntry(BaseModel):
     supports: list[str] = Field(default_factory=list)
     contradicts: list[str] = Field(default_factory=list)
     addresses_signals: list[str] = Field(default_factory=list)
+    quote_status: QuoteStatus = "derived"
+    quote_match_score: float = Field(default=0.0, ge=0.0, le=1.0)
     created_by: WorkerMeta
 
 
@@ -107,13 +111,15 @@ class BlackboardState(BaseModel):
     title: str
     created_at: str = Field(default_factory=utc_now_iso)
     mode: Literal["live", "demo_trace"] = "live"
+    cached_from: str | None = None
     provider_summary: str = ""
-    documents: list[dict] = Field(default_factory=list)  # name, chars, est_tokens, doc_type
+    documents: list[dict] = Field(default_factory=list)  # name, chars, est_tokens, doc_type, truncated
     raw_corpus_tokens: int = 0
     entries: list[BlackboardEntry] = Field(default_factory=list)
     signals: list[Signal] = Field(default_factory=list)
     snapshots: list[IterationSnapshot] = Field(default_factory=list)
     metrics: list[CallMetric] = Field(default_factory=list)
+    action_metrics: list[CallMetric] = Field(default_factory=list)  # negotiation email etc., kept separate from ingest
     follow_ups: list[FollowUpRecord] = Field(default_factory=list)
     negotiation_email: dict | None = None
     summary: dict = Field(default_factory=dict)
@@ -301,7 +307,7 @@ class BlackboardState(BaseModel):
             "will", "could", "would", "should", "about", "there", "their", "into", "more",
             "after", "before", "much", "many", "they", "them", "your", "exist", "across",
             "between", "exact", "clauses", "align", "signing", "these", "pdfs", "documents",
-            "conflicts", "obligations", "ask", "what", "when",
+            "conflicts", "obligations", "ask",
         }
         q_terms = [
             w for w in re.split(r"[^a-z0-9]+", question.lower())
@@ -345,19 +351,75 @@ class BlackboardState(BaseModel):
                 doc_hits += 1
         return snippets
 
+    def verify_quotes(self, documents: list[DocumentInput]) -> None:
+        """Zero-LLM deterministic check verifying whether cited evidence quotes exist in source docs.
+
+        Handles smart quotes, whitespace, ellipses, and cross-document comparisons split on '≠'/'vs'.
+        """
+        import re
+
+        def norm(s: str) -> str:
+            s = s.lower().replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+            s = re.sub(r"[^a-z0-9₹$]+", " ", s)
+            return re.sub(r"\s+", " ", s).strip()
+
+        norm_docs = {d.name: norm(d.content) for d in documents}
+        all_norm = " ".join(norm_docs.values())
+
+        for e in self.entries:
+            if e.type == "strategy" or not e.source or not e.source.evidence.strip():
+                e.quote_status = "derived"
+                e.quote_match_score = 0.0
+                continue
+
+            raw_ev = e.source.evidence.strip()
+            # Split cross-document comparison quotes (e.g., "30 days ≠ 90 days") and check each fragment
+            parts = [p.strip() for p in re.split(r"\s*(?:≠|!=|\.\.\.|…)\s*", raw_ev) if len(p.strip()) >= 8]
+            if not parts:
+                parts = [raw_ev]
+
+            hay = norm_docs.get(e.source.document, all_norm)
+            if "↔" in e.source.document:
+                hay = all_norm
+
+            # 1. Exact normalized substring check
+            exact_hits = sum(1 for p in parts if norm(p) and norm(p) in hay)
+            if exact_hits == len(parts):
+                e.quote_status = "verified"
+                e.quote_match_score = 1.0
+                continue
+
+            # 2. Token overlap fallback (tolerates PDF hyphenation / minor elisions)
+            ev_tokens = [t for t in norm(" ".join(parts)).split() if len(t) >= 3]
+            if not ev_tokens:
+                e.quote_status = "unverified"
+                e.quote_match_score = 0.0
+                continue
+            hay_set = set(hay.split())
+            overlap = sum(1 for t in ev_tokens if t in hay_set) / len(ev_tokens)
+            e.quote_match_score = round(overlap, 2)
+            if overlap >= 0.85:
+                e.quote_status = "verified"
+            elif overlap >= 0.55:
+                e.quote_status = "partial"
+            else:
+                e.quote_status = "unverified"
+
     def compute_totals(self) -> dict:
         ingest_prompt = sum(m.prompt_tokens for m in self.metrics)
         ingest_completion = sum(m.completion_tokens for m in self.metrics)
         ingest_cost = sum(m.est_cost_usd for m in self.metrics)
         ingest_latency = sum(m.latency_ms for m in self.metrics)
 
+        action_tokens = sum(m.total_tokens for m in self.action_metrics)
+        action_cost = sum(m.est_cost_usd for m in self.action_metrics)
+
         followup_stateful_tokens = sum(f.stateful_tokens for f in self.follow_ups)
         followup_stateful_cost = sum(f.stateful_cost_usd for f in self.follow_ups)
         followup_stateless_est = sum(f.stateless_est_tokens for f in self.follow_ups)
 
         total_stateful_tokens = ingest_prompt + ingest_completion + followup_stateful_tokens
-        # Equivalent stateless cost if the initial analysis + every follow-up re-read the entire raw corpus
-        stateless_ingest_baseline = self.raw_corpus_tokens * 2  # extract + cross-check naive passes
+        stateless_ingest_baseline = self.raw_corpus_tokens * 2
         total_stateless_tokens = stateless_ingest_baseline + followup_stateless_est
 
         followup_savings_pct = (
@@ -371,8 +433,19 @@ class BlackboardState(BaseModel):
         for e in self.entries:
             by_type[e.type] = by_type.get(e.type, 0) + 1
 
-        contradictions = sum(1 for e in self.entries if e.category in ("contradiction", "entity_mismatch"))
+        contradictions = sum(
+            1 for e in self.entries
+            if e.category in ("contradiction", "entity_mismatch")
+            or any(
+                e.title.upper().startswith(prefix)
+                for prefix in ("CONTRADICTION", "ENTITY MISMATCH", "JURISDICTION CONFLICT", "TRIPLE CONTRADICTION")
+            )
+        )
         critical_high = sum(1 for e in self.entries if e.severity in ("critical", "high"))
+
+        checked = [e for e in self.entries if e.quote_status != "derived"]
+        verified = sum(1 for e in checked if e.quote_status == "verified")
+        partial = sum(1 for e in checked if e.quote_status == "partial")
 
         return {
             "ingest_prompt_tokens": ingest_prompt,
@@ -380,6 +453,8 @@ class BlackboardState(BaseModel):
             "ingest_total_tokens": ingest_prompt + ingest_completion,
             "ingest_cost_usd": round(ingest_cost, 6),
             "ingest_latency_ms": ingest_latency,
+            "action_tokens": action_tokens,
+            "action_cost_usd": round(action_cost, 6),
             "followup_count": len(self.follow_ups),
             "followup_stateful_tokens": followup_stateful_tokens,
             "followup_stateless_tokens_est": followup_stateless_est,
@@ -394,6 +469,9 @@ class BlackboardState(BaseModel):
             "signals_addressed": sum(1 for s in self.signals if s.status == "addressed"),
             "contradictions_found": contradictions,
             "critical_high_findings": critical_high,
+            "quotes_checked": len(checked),
+            "quotes_verified": verified,
+            "quotes_partial": partial,
         }
 
 
@@ -407,9 +485,17 @@ class FollowUpRequest(BaseModel):
     session_id: str
     question: str = Field(..., min_length=3, max_length=600)
     run_stateless_comparison: bool = False
+    fallback_state: dict | None = None
+    fallback_documents: list[DocumentInput] | None = None
 
 
 class NegotiateRequest(BaseModel):
     session_id: str
     tone: Literal["collaborative", "firm", "concise"] = "collaborative"
     sender_name: str = Field(default="Applicant / Signer", max_length=80)
+    fallback_state: dict | None = None
+    fallback_documents: list[DocumentInput] | None = None
+
+
+class ExportRequest(BaseModel):
+    state: dict

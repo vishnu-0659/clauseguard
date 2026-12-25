@@ -237,7 +237,13 @@ async def run_stateful_swarm(
         title=title,
         mode="live",
         documents=[
-            {"name": d.name, "doc_type": d.doc_type, "chars": len(d.content), "est_tokens": estimate_tokens(d.content)}
+            {
+                "name": d.name,
+                "doc_type": d.doc_type,
+                "chars": len(d.content),
+                "est_tokens": estimate_tokens(d.content),
+                "truncated": d.truncated,
+            }
             for d in documents
         ],
         raw_corpus_tokens=raw_tokens,
@@ -290,6 +296,9 @@ async def run_stateful_swarm(
     # Iter 2: Explicit cross-document verification & contradiction sweep
     await _run_cross_doc_verifier(state, focus)
 
+    # Zero-LLM programmatic quote verification against actual source documents
+    state.verify_quotes(documents)
+
     providers_used = sorted({f"{m.provider}:{m.model}" for m in state.metrics})
     state.provider_summary = ", ".join(providers_used)
     state.summary = state.compute_totals()
@@ -329,6 +338,8 @@ async def query_blackboard(
                 )
             )
             new_gap_ids.append(e.id)
+        if raw_documents:
+            state.verify_quotes(raw_documents)
         bb_context += "\n\n## Gap-Retrieved Targeted Clauses (added to blackboard)\n" + "\n".join(
             f"- [{eid}] {next(x.source.document for x in state.entries if x.id == eid)}: "
             f"{next(x.content for x in state.entries if x.id == eid)}"
@@ -470,7 +481,7 @@ Return JSON:
   "cited_entry_ids": ["e1", "e2"]
 }}"""
     data, metric = await generate_json(system_prompt, user_prompt, stage="iter3_negotiation_email", temperature=0.25)
-    state.metrics.append(metric)
+    state.action_metrics.append(metric)
     valid_ids = {e.id for e in state.entries}
     email = {
         "subject": str(data.get("subject") or f"Clarifications — {state.title}"),

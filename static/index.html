@@ -4,6 +4,15 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ClauseGuard — Multi-Doc Contradiction Hunter on Stateful Swarms</title>
+  <meta name="description" content="Open-source contract trap & cross-document contradiction hunter built on Stateful Swarms. Reads contracts once into a provenance-tracked blackboard, verifies quotes deterministically, cuts follow-up tokens by 80%+, and drafts your pushback email." />
+  <meta property="og:title" content="ClauseGuard — Catch Hidden Contract Traps Before You Sign" />
+  <meta property="og:description" content="Built on Stateful Swarms: cross-document contradiction detection, zero-LLM quote verification, ~80% fewer follow-up tokens, and 1-click negotiation emails." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://clauseguard-dun-five.vercel.app" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="ClauseGuard — Multi-Doc Contradiction Hunter" />
+  <meta name="twitter:description" content="Reads contract bundles once into a typed, provenance-tracked blackboard. MIT open-source." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M16 5l9 4v6c0 6-4 10-9 12-5-2-9-6-9-12V9l9-4z' fill='none' stroke='white' stroke-width='2.4'/%3E%3Cpath d='M12 16l3 3 5-6' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -67,8 +76,8 @@
     <!-- Export Dropdown -->
     <div id="exportMenu" class="hidden max-w-7xl mx-auto px-4 sm:px-6 relative">
       <div class="absolute right-4 sm:right-6 top-1 w-52 glass rounded-xl p-1.5 shadow-2xl border border-white/10 z-40">
-        <a id="exportJsonLink" href="#" class="block px-3 py-2 rounded-lg text-xs hover:bg-white/10 text-slate-200">⬇ Blackboard JSON (audit state)</a>
-        <a id="exportMdLink" href="#" class="block px-3 py-2 rounded-lg text-xs hover:bg-white/10 text-slate-200">⬇ Full Audit Report (.md)</a>
+        <button type="button" onclick="downloadJson()" class="w-full text-left px-3 py-2 rounded-lg text-xs hover:bg-white/10 text-slate-200">⬇ Blackboard JSON (audit state)</button>
+        <button type="button" onclick="downloadMarkdown()" class="w-full text-left px-3 py-2 rounded-lg text-xs hover:bg-white/10 text-slate-200">⬇ Full Audit Report (.md)</button>
       </div>
     </div>
   </header>
@@ -126,11 +135,12 @@
           </div>
           <label class="block border-2 border-dashed border-white/15 hover:border-indigo-400/60 transition rounded-xl p-6 text-center cursor-pointer bg-black/20">
             <input id="fileInput" type="file" multiple accept=".pdf,.txt,.md" class="hidden" onchange="updateFileList()" />
-            <div class="text-sm text-slate-300 font-medium">Drop or click to attach up to 6 contracts (PDF / TXT / MD)</div>
+            <div class="text-sm text-slate-300 font-medium">Drop or click to attach up to 6 contracts (PDF / TXT / MD · max 4 MB total)</div>
             <div id="selectedFiles" class="mt-2 text-xs text-indigo-300">No files selected yet</div>
           </label>
-          <div class="flex justify-end">
-            <button type="submit" id="uploadSubmitBtn" class="px-5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 transition shadow-lg shadow-indigo-900/40">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <span class="text-[11px] text-slate-500">🔒 Privacy: Uploaded files are processed in memory only — never saved to disk or a database.</span>
+            <button type="submit" id="uploadSubmitBtn" class="px-5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 transition shadow-lg shadow-indigo-900/40 whitespace-nowrap">
               Run Stateful Swarm Audit →
             </button>
           </div>
@@ -165,6 +175,9 @@
           <div id="docChips" class="mt-2 flex flex-wrap gap-1.5"></div>
         </div>
         <div class="flex flex-wrap gap-2">
+          <button id="rerunFreshBtn" onclick="rerunFreshSample()" class="hidden px-3 py-2 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/15 border border-white/10 transition">
+            ↻ Re-run Fresh
+          </button>
           <button onclick="openNegotiateTab()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-gradient-to-r from-rose-500 to-amber-500 hover:brightness-110 transition shadow-lg">
             Draft Pushback Email
           </button>
@@ -311,6 +324,7 @@
     let currentState = null;
     let currentDocs = [];
     let currentSuggestions = [];
+    let currentSampleId = null;
     let currentFilter = 'all';
     let liveAvailable = false;
 
@@ -418,10 +432,12 @@
       return timer;
     }
 
-    async function runSample(sampleId) {
-      const timer = showLoading('Auditing sample contract pack…');
+    async function runSample(sampleId, forceFresh = false) {
+      currentSampleId = sampleId;
+      const timer = showLoading(forceFresh ? 'Running fresh live swarm audit…' : 'Auditing sample contract pack…');
       try {
-        const res = await fetch(`/api/analyze/sample/${encodeURIComponent(sampleId)}`, { method: 'POST' });
+        const qs = forceFresh ? '?force_fresh=true' : '';
+        const res = await fetch(`/api/analyze/sample/${encodeURIComponent(sampleId)}${qs}`, { method: 'POST' });
         clearInterval(timer);
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Analysis failed');
@@ -433,10 +449,20 @@
       }
     }
 
+    function rerunFreshSample() {
+      if (currentSampleId) runSample(currentSampleId, true);
+    }
+
     async function handleUpload(ev) {
       ev.preventDefault();
-      const files = document.getElementById('fileInput').files;
-      if (!files || !files.length) { showError('Attach at least 1 PDF, TXT, or MD file.'); return; }
+      currentSampleId = null;
+      const files = Array.from(document.getElementById('fileInput').files || []);
+      if (!files.length) { showError('Attach at least 1 PDF, TXT, or MD file.'); return; }
+      const totalBytes = files.reduce((acc, f) => acc + f.size, 0);
+      if (totalBytes > 4 * 1024 * 1024) {
+        showError('Total file size exceeds 4 MB (Vercel serverless ceiling). Upload smaller/compressed PDFs or fewer files.');
+        return;
+      }
       const fd = new FormData();
       for (const f of files) fd.append('files', f);
       fd.append('title', document.getElementById('uploadTitle').value.trim() || 'Uploaded Contract Pack');
@@ -445,7 +471,7 @@
       try {
         const res = await fetch('/api/analyze/upload', { method: 'POST', body: fd });
         clearInterval(timer);
-        const data = await res.json();
+        const data = await res.json().catch(() => ({ detail: `HTTP ${res.status} error (file may exceed upload limit or timeout).` }));
         if (!res.ok) throw new Error(data.detail || 'Upload audit failed');
         mountResults(data);
       } catch (e) {
@@ -465,13 +491,15 @@
       document.getElementById('landingView').classList.add('hidden');
       document.getElementById('resultsView').classList.remove('hidden');
       document.getElementById('exportBtnWrap').classList.remove('hidden');
-      document.getElementById('exportJsonLink').href = `/api/export/${encodeURIComponent(currentState.session_id)}/json`;
-      document.getElementById('exportMdLink').href = `/api/export/${encodeURIComponent(currentState.session_id)}/markdown`;
+
+      const rerunBtn = document.getElementById('rerunFreshBtn');
+      if (currentSampleId && liveAvailable) rerunBtn.classList.remove('hidden');
+      else rerunBtn.classList.add('hidden');
 
       document.getElementById('sessionTitle').textContent = currentState.title;
       const badge = document.getElementById('sessionModeBadge');
       if (currentState.mode === 'live') {
-        badge.textContent = 'LIVE SWARM RUN';
+        badge.textContent = currentState.cached_from ? `LIVE SWARM · cached ${currentState.cached_from.slice(11,16)} UTC` : 'LIVE SWARM RUN';
         badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 text-emerald-300';
       } else {
         badge.textContent = 'DEMO TRACE (no API key)';
@@ -479,7 +507,7 @@
       }
       document.getElementById('providerText').textContent = currentState.provider_summary || '';
       document.getElementById('docChips').innerHTML = (currentState.documents || []).map(d =>
-        `<span class="text-[11px] font-mono px-2.5 py-0.5 rounded-lg bg-white/5 border border-white/10 text-slate-300">${esc(d.name)} <span class="text-slate-500">(~${fmt(d.est_tokens)} tok)</span></span>`
+        `<span class="text-[11px] font-mono px-2.5 py-0.5 rounded-lg bg-white/5 border ${d.truncated ? 'border-amber-500/50 text-amber-200' : 'border-white/10 text-slate-300'}">${esc(d.name)} <span class="text-slate-500">(~${fmt(d.est_tokens)} tok)</span>${d.truncated ? ' <span class="text-amber-300">· truncated at 28k chars</span>' : ''}</span>`
       ).join('');
 
       document.getElementById('suggestedChips').innerHTML = currentSuggestions.map(q =>
@@ -506,11 +534,12 @@
 
     function renderKPIs() {
       const s = currentState.summary || {};
+      const qv = s.quotes_checked ? `${s.quotes_verified || 0}/${s.quotes_checked}` : '—';
       const items = [
         { label: 'Contradictions / Mismatches', val: s.contradictions_found || 0, accent: 'text-rose-400' },
         { label: 'Critical / High Findings', val: s.critical_high_findings || 0, accent: 'text-amber-400' },
-        { label: 'Blackboard Entries', val: s.blackboard_entries || 0, accent: 'text-indigo-300' },
-        { label: 'Signals Addressed', val: `${s.signals_addressed || 0}/${s.signals_total || 0}`, accent: 'text-emerald-400' },
+        { label: 'Quotes Verified (Auto)', val: qv, accent: 'text-emerald-400' },
+        { label: 'Signals Addressed', val: `${s.signals_addressed || 0}/${s.signals_total || 0}`, accent: 'text-indigo-300' },
         { label: 'Ingest Cost (Est.)', val: `$${Number(s.ingest_cost_usd || 0).toFixed(4)}`, accent: 'text-cyan-300' },
       ];
       document.getElementById('kpiRow').innerHTML = items.map(k => `
@@ -519,6 +548,13 @@
           <div class="text-2xl font-extrabold font-mono mt-1 ${k.accent}">${k.val}</div>
         </div>
       `).join('');
+    }
+
+    function quoteBadge(status, score) {
+      if (status === 'verified') return `<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">✓ Quote Verified</span>`;
+      if (status === 'partial') return `<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">~ Partial (${Math.round((score||0)*100)}%)</span>`;
+      if (status === 'unverified') return `<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30">! Check Source</span>`;
+      return '';
     }
 
     function renderTimeline() {
@@ -575,6 +611,7 @@
                 <span class="font-mono text-[11px] font-semibold text-indigo-300">[${esc(e.id)}]</span>
                 <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full border ${sevBadge(e.severity)}">${esc(e.severity)}</span>
                 <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-slate-300">${esc(e.type)} / ${esc(e.category)}</span>
+                ${quoteBadge(e.quote_status, e.quote_match_score)}
               </div>
               <div class="flex items-center gap-2">${decay}</div>
             </div>
@@ -603,9 +640,10 @@
 
       document.getElementById('provenancePanel').innerHTML = `
         <div class="space-y-3 fade-in">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <span class="font-mono text-xs font-bold text-indigo-300">[${esc(e.id)}]</span>
             <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full border ${sevBadge(e.severity)}">${esc(e.severity)}</span>
+            ${quoteBadge(e.quote_status, e.quote_match_score)}
           </div>
           <h4 class="text-base font-bold text-white leading-snug">${esc(e.title)}</h4>
           <p class="text-xs text-slate-300 leading-relaxed">${esc(e.content)}</p>
@@ -630,6 +668,74 @@
       switchTab('proof');
     }
 
+    async function postWithColdStartRetry(url, payload) {
+      let res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 404 && currentState) {
+        // Serverless container cold-started — transparently rehydrate from client snapshot
+        const retryPayload = {
+          ...payload,
+          fallback_state: currentState,
+          fallback_documents: currentDocs.map(d => ({ name: d.name, content: d.content, doc_type: 'contract' })),
+        };
+        res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(retryPayload),
+        });
+      }
+      return res;
+    }
+
+    function downloadJson() {
+      if (!currentState) return;
+      const blob = new Blob([JSON.stringify(currentState, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `clauseguard_blackboard_${currentState.session_id}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toggleExportMenu();
+    }
+
+    function downloadMarkdown() {
+      if (!currentState) return;
+      const s = currentState.summary || {};
+      const lines = [
+        `# ClauseGuard Audit Report — ${currentState.title}`,
+        '',
+        `- **Mode:** \`${currentState.mode}\` (${currentState.provider_summary || ''})`,
+        `- **Documents:** ${(currentState.documents || []).map(d => d.name).join(', ')}`,
+        `- **Entries:** ${s.blackboard_entries || 0} (${s.contradictions_found || 0} contradictions/mismatches, ${s.critical_high_findings || 0} critical/high)`,
+        `- **Quotes Verified:** ${s.quotes_verified || 0}/${s.quotes_checked || 0}`,
+        `- **Ingest Cost:** $${Number(s.ingest_cost_usd || 0).toFixed(5)}`,
+        '',
+        '## Findings',
+      ];
+      for (const e of (currentState.entries || [])) {
+        if (e.type === 'strategy') continue;
+        lines.push(`\n### [${e.id}] ${e.title || e.type} (\`${e.severity}\`, quote=\`${e.quote_status}\`)`);
+        lines.push(e.content);
+        if (e.source) {
+          lines.push(`- **Source:** ${e.source.document} (${e.source.section || ''})`);
+          if (e.source.evidence) lines.push(`> "${e.source.evidence}"`);
+        }
+      }
+      if (currentState.negotiation_email) {
+        lines.push('\n## Draft Negotiation Email', `**Subject:** ${currentState.negotiation_email.subject}`, '', currentState.negotiation_email.body);
+      }
+      const blob = new Blob([lines.join('\n')], { type: 'text/markdown' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `clauseguard_report_${currentState.session_id}.md`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toggleExportMenu();
+    }
+
     async function handleFollowUp(ev) {
       ev.preventDefault();
       const q = document.getElementById('followupInput').value.trim();
@@ -637,22 +743,20 @@
       const btn = document.getElementById('followupBtn');
       btn.disabled = true; btn.textContent = 'Querying…';
       try {
-        const res = await fetch('/api/followup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            session_id: currentState.session_id,
-            question: q,
-            run_stateless_comparison: document.getElementById('compareStatelessChk').checked,
-          }),
+        const res = await postWithColdStartRetry('/api/followup', {
+          session_id: currentState.session_id,
+          question: q,
+          run_stateless_comparison: document.getElementById('compareStatelessChk').checked,
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Query failed');
         currentState.follow_ups.push(data.record);
+        if (data.entries) currentState.entries = data.entries;
         currentState.summary = data.summary;
         document.getElementById('followupInput').value = '';
         renderFollowUps();
         renderProofMeter();
+        renderEntries();
         renderKPIs();
       } catch (e) {
         showError(e.message);
@@ -739,14 +843,10 @@
       const btn = document.getElementById('negBtn');
       btn.disabled = true; btn.textContent = 'Drafting…';
       try {
-        const res = await fetch('/api/negotiate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            session_id: currentState.session_id,
-            tone: document.getElementById('negTone').value,
-            sender_name: document.getElementById('negName').value.trim() || 'Applicant / Signer',
-          }),
+        const res = await postWithColdStartRetry('/api/negotiate', {
+          session_id: currentState.session_id,
+          tone: document.getElementById('negTone').value,
+          sender_name: document.getElementById('negName').value.trim() || 'Applicant / Signer',
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Draft failed');

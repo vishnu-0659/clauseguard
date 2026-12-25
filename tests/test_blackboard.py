@@ -66,6 +66,79 @@ def test_gap_snippets_finds_missing_clauses() -> None:
     assert "return" in hits[0]["excerpt"].lower() or "destroy" in hits[0]["excerpt"].lower()
 
 
+def test_quote_verification_and_truncation_flag() -> None:
+    from app.models import DocumentInput
+    from app.parsers import MAX_CHARS_PER_DOC
+
+    doc = DocumentInput(name="Offer.txt", content="Employee shall serve a 30 days' written notice before leaving.")
+    state = BlackboardState(session_id="qv1", title="Quote Verify", raw_corpus_tokens=50)
+    e_ok = state.add_entry(
+        BlackboardEntry(
+            id=state.next_entry_id(),
+            type="observation",
+            category="notice_period",
+            title="30 days",
+            content="30 days notice",
+            source=SourceRef(document="Offer.txt", section="§3", evidence="30 days' written notice"),
+            created_by=WorkerMeta(worker_id="w1", role="Extractor", iteration=1),
+        )
+    )
+    e_bad = state.add_entry(
+        BlackboardEntry(
+            id=state.next_entry_id(),
+            type="observation",
+            category="trap",
+            title="Hallucinated",
+            content="Fake clause",
+            source=SourceRef(document="Offer.txt", section="§9", evidence="unicorn severance bonus of ten billion"),
+            created_by=WorkerMeta(worker_id="w1", role="Extractor", iteration=1),
+        )
+    )
+    state.verify_quotes([doc])
+    assert e_ok.quote_status == "verified"
+    assert e_bad.quote_status == "unverified"
+    totals = state.compute_totals()
+    assert totals["quotes_checked"] == 2
+    assert totals["quotes_verified"] == 1
+
+    huge = ("clause text " * ((MAX_CHARS_PER_DOC // 10) + 50)).encode("utf-8")
+    parsed_huge = parse_uploaded_file("huge.txt", huge)
+    assert parsed_huge.truncated is True
+
+
+def test_cold_start_session_rehydration() -> None:
+    r = client.post("/api/analyze/sample/startup-offer?force_demo=true")
+    assert r.status_code == 200
+    data = r.json()
+    state_dump = data["state"]
+    docs_preview = data["documents_preview"]
+
+    # Simulate Vercel Lambda cold start (brand-new session_id absent from SESSIONS)
+    r_cold = client.post(
+        "/api/followup",
+        json={
+            "session_id": "cold-start-missing-id",
+            "question": "What notice period applies?",
+            "fallback_state": state_dump,
+            "fallback_documents": [{"name": d["name"], "content": d["content"]} for d in docs_preview],
+        },
+    )
+    assert r_cold.status_code == 200
+    assert r_cold.json()["record"]["stateful_tokens"] > 0
+
+    r_neg = client.post(
+        "/api/negotiate",
+        json={
+            "session_id": "cold-start-neg-id",
+            "tone": "concise",
+            "sender_name": "Vishnu",
+            "fallback_state": state_dump,
+        },
+    )
+    assert r_neg.status_code == 200
+    assert "Vishnu" in r_neg.json()["email"]["body"]
+
+
 def test_all_sample_packs_build_valid_traces() -> None:
     summaries = list_sample_summaries()
     assert len(summaries) == 3

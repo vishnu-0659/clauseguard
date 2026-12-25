@@ -71,6 +71,8 @@ async def bench_pack(
         "blackboard_entries": s["blackboard_entries"],
         "contradictions_found": s["contradictions_found"],
         "critical_high": s["critical_high_findings"],
+        "quotes_verified": s["quotes_verified"],
+        "quotes_checked": s["quotes_checked"],
         "ingest_tokens": s["ingest_total_tokens"],
         "ingest_cost_usd": s["ingest_cost_usd"],
         "followups": follow_rows,
@@ -83,6 +85,8 @@ async def bench_pack(
 async def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark ClauseGuard vs Stateless baseline.")
     parser.add_argument("--pdf-dir", type=str, default="", help="Optional folder containing PDFs to benchmark")
+    parser.add_argument("--files", nargs="+", default=[], help="Explicit list of PDF/TXT paths for a coherent bundle")
+    parser.add_argument("--label", type=str, default="Real Multi-PDF Bundle", help="Label for custom bundle")
     parser.add_argument("--out", type=str, default="runs/benchmark_latest.json", help="Output JSON path")
     args = parser.parse_args()
 
@@ -92,16 +96,18 @@ async def main() -> None:
 
     results: list[dict] = []
 
-    if args.pdf_dir:
-        pdf_path = Path(args.pdf_dir)
-        files = sorted(pdf_path.glob("*.pdf"))[:3]
-        if not files:
-            print(f"No PDFs found in {pdf_path}")
+    if args.files or args.pdf_dir:
+        if args.files:
+            files = [Path(p) for p in args.files]
+        else:
+            files = sorted(Path(args.pdf_dir).glob("*.pdf"))[:3]
+        if not files or not all(f.exists() for f in files):
+            print(f"Missing files in {files}")
             sys.exit(1)
         docs = [parse_uploaded_file(f.name, f.read_bytes()) for f in files]
         print(f"Benchmarking {len(docs)} PDFs: {[d.name for d in docs]}")
         res = await bench_pack(
-            label="Real Multi-PDF Bundle",
+            label=args.label,
             docs=docs,
             focus="Find governing law, confidentiality duration, return-or-destroy, IP traps, liability caps, and template blanks.",
             questions=[
