@@ -308,8 +308,10 @@ async def query_blackboard(
     deterministically pull ONLY compact matching clause windows (~100-300 tokens) from raw docs and
     cache them onto the blackboard so future questions never re-fetch them.
     """
-    bb_context = state.relevant_context(question, top_k=7)
-    gap_hits = state.gap_snippets(question, raw_documents, max_total_chars=2200)
+    bb_context = state.relevant_context(question, top_k=8)
+    gap_hits = state.gap_snippets(
+        question, raw_documents, max_total_chars=2200, existing_context=bb_context
+    )
     new_gap_ids: list[str] = []
     if gap_hits and has_live_provider() and state.mode == "live":
         for hit in gap_hits:

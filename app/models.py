@@ -194,25 +194,54 @@ class BlackboardState(BaseModel):
         text = "\n".join(lines)
         return text[:max_chars]
 
-    def relevant_context(self, question: str, top_k: int = 7) -> str:
+    def relevant_context(self, question: str, top_k: int = 8) -> str:
         """Retrieve a compact, targeted subgraph + 1-hop causal neighbors for cheap Q&A.
 
         Mirrors stateful-swarm subgraph targeting: instead of dumping the whole blackboard
-        or re-reading raw documents, select the highest-scoring entries and pull in their
-        linked supports/contradicts entries.
+        or re-reading raw documents, select the highest-scoring entries using stemmed keyword
+        and category-topic matching, then pull in their linked supports/contradicts entries.
         """
-        stop = {"what", "when", "where", "which", "that", "this", "with", "from", "have", "does", "will", "could", "would", "should", "about", "there", "their", "into", "more", "after", "before", "much", "many", "they", "them", "your"}
+        import re
+
+        stop = {
+            "what", "when", "where", "which", "that", "this", "with", "from", "have", "does",
+            "will", "could", "would", "should", "about", "there", "their", "into", "more",
+            "after", "before", "much", "many", "they", "them", "your", "exist", "across",
+            "between", "exact", "clauses", "align", "signing", "these", "pdfs", "documents",
+            "conflicts", "obligations",
+        }
         q_tokens = [
-            w for w in "".join(ch if ch.isalnum() else " " for ch in question.lower()).split()
+            w for w in re.split(r"[^a-z0-9]+", question.lower())
             if len(w) > 2 and w not in stop
         ]
+        stems = list(dict.fromkeys(t[:6] if len(t) > 6 else t for t in q_tokens))
+
+        # Map question concepts to canonical blackboard categories for multi-part recall
+        topic_cats: set[str] = set()
+        q_low = question.lower()
+        topic_map = {
+            ("return", "destroy", "destruc", "retain", "backup", "copies"): "return_destroy",
+            ("govern", "law", "jurisdict", "court", "arbitrat", "mediat", "venue"): "jurisdiction",
+            ("duration", "indefinit", "perpetu", "expire", "notice", "lock", "term", "years"): "notice_period",
+            ("ip", "invent", "ownership", "open-source", "open source", "copyright"): "ip",
+            ("liabil", "indemn", "damage", "attorney", "cap", "penalt", "clawback", "bonus"): "liability",
+            ("entity", "company", "party", "subsidiar", "mismatch"): "entity_mismatch",
+            ("train", "model", "privacy", "gdpr", "breach", "delet"): "ai_training",
+            ("deposit", "rent", "escalat", "paint", "refund"): "deposit",
+        }
+        for triggers, cat in topic_map.items():
+            if any(tr in q_low for tr in triggers):
+                topic_cats.add(cat)
+
         by_id = {e.id: e for e in self.entries}
         scored: list[tuple[int, BlackboardEntry]] = []
         for e in self.entries:
             if e.type == "strategy":
                 continue
             hay = f"{e.title} {e.content} {e.category} {e.source.document if e.source else ''}".lower()
-            score = sum(3 if tok in hay else 0 for tok in q_tokens)
+            score = sum(3 if stem in hay else 0 for stem in stems)
+            if e.category in topic_cats:
+                score += 5
             if e.category in ("contradiction", "entity_mismatch"):
                 score += 2
             if e.created_by.iteration == 2:
@@ -226,13 +255,19 @@ class BlackboardState(BaseModel):
         for _, e in scored[:top_k]:
             if e.id not in chosen_ids:
                 chosen_ids.append(e.id)
-        # 1-hop causal expansion (supports/contradicts) capped at 10 total entries
+        # Ensure at least 1 top match per requested topic category if present in blackboard
+        for cat in topic_cats:
+            for _, e in scored:
+                if e.category == cat and e.id not in chosen_ids and len(chosen_ids) < 12:
+                    chosen_ids.append(e.id)
+                    break
+        # 1-hop causal expansion (supports/contradicts) capped at 12 total entries
         for eid in list(chosen_ids):
             entry = by_id.get(eid)
             if not entry:
                 continue
             for linked in (entry.supports + entry.contradicts):
-                if linked in by_id and linked not in chosen_ids and len(chosen_ids) < 10:
+                if linked in by_id and linked not in chosen_ids and len(chosen_ids) < 12:
                     chosen_ids.append(linked)
 
         lines = [f"# BLACKBOARD SUBGRAPH ({len(chosen_ids)}/{len(self.entries)} entries) — {self.title}"]
@@ -244,12 +279,18 @@ class BlackboardState(BaseModel):
             )
         return "\n".join(lines)
 
-    def gap_snippets(self, question: str, documents: list[DocumentInput] | None, max_total_chars: int = 2400) -> list[dict[str, str]]:
+    def gap_snippets(
+        self,
+        question: str,
+        documents: list[DocumentInput] | None,
+        max_total_chars: int = 2400,
+        existing_context: str | None = None,
+    ) -> list[dict[str, str]]:
         """Deterministic gap-triggered targeted clause fetch (zero-LLM, pay-once friendly).
 
-        When a follow-up asks about specific legal concepts (e.g., return-or-destroy, backup
-        carve-outs, mediation, attorney fees) missing from the blackboard, pull ONLY compact
-        matching clause windows (~100-300 tokens total) instead of re-reading full PDFs.
+        Checks coverage against the *selected subgraph* (existing_context) so any legal term
+        absent from what Iter 3 sees gets pulled as a compact ±200-char clause window instead
+        of re-reading full PDFs.
         """
         if not documents:
             return []
@@ -260,13 +301,12 @@ class BlackboardState(BaseModel):
             "will", "could", "would", "should", "about", "there", "their", "into", "more",
             "after", "before", "much", "many", "they", "them", "your", "exist", "across",
             "between", "exact", "clauses", "align", "signing", "these", "pdfs", "documents",
-            "conflicts", "obligations", "should", "ask",
+            "conflicts", "obligations", "ask", "what", "when",
         }
         q_terms = [
             w for w in re.split(r"[^a-z0-9]+", question.lower())
             if len(w) >= 4 and w not in stop
         ]
-        # Expand key legal stems slightly so "destroy" also catches "destruction", "return" -> "returning"
         stems: list[str] = []
         for t in q_terms:
             stem = t[:6] if len(t) > 6 else t
@@ -275,11 +315,13 @@ class BlackboardState(BaseModel):
         if not stems:
             return []
 
-        existing_text = " ".join(
-            f"{e.title} {e.content} {e.source.evidence if e.source else ''}" for e in self.entries
+        check_text = (
+            existing_context
+            if existing_context is not None
+            else " ".join(f"{e.title} {e.content} {e.source.evidence if e.source else ''}" for e in self.entries)
         ).lower()
-        # Only fetch snippets for stems that are weak/missing in the blackboard
-        missing_stems = [s for s in stems if existing_text.count(s) < 2]
+        # Fetch snippets for any stem missing from the selected subgraph (even if 1 hit exists in another doc)
+        missing_stems = [s for s in stems if check_text.count(s) == 0]
         if not missing_stems:
             return []
 
